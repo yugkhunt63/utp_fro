@@ -1,0 +1,56 @@
+.bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  width: 100%;
+  background-color: var(--color-bg-surface);
+  border-top: 1px solid var(--color-border);
+  box-shadow: var(--shadow-sticky);
+}
+
+.inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  max-width: var(--container-max-width);
+  margin: 0 auto;
+  padding: var(--space-3) var(--space-4);
+}
+
+@media (min-width: 640px) {
+  .inner {
+    padding: var(--space-3) var(--space-6);
+  }
+}
+
+.priceBlock {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.priceLabel {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--color-text-muted);
+}
+
+.priceValue {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 800;
+  line-height: 1.15;
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cta {
+  flex-shrink: 0;
+  min-width: 8.5rem;
+}
