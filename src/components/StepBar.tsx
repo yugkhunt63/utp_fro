@@ -5,17 +5,22 @@ export type CustomerStepKey = "upload" | "customize" | "pay" | "token";
 
 const DEFAULT_STEPS: Array<{ key: CustomerStepKey; label: string }> = [
   { key: "upload", label: "Upload" },
-  { key: "customize", label: "Customize" },
-  { key: "pay", label: "Pay" },
+  { key: "customize", label: "Print Settings" },
+  { key: "pay", label: "Confirmation" },
   { key: "token", label: "Token" },
 ];
 
 export interface StepBarProps {
   currentStep: CustomerStepKey;
+  completeCurrentStep?: boolean;
   steps?: Array<{ key: CustomerStepKey; label: string }>;
 }
 
-export function StepBar({ currentStep, steps = DEFAULT_STEPS }: StepBarProps) {
+export function StepBar({
+  currentStep,
+  completeCurrentStep = false,
+  steps = DEFAULT_STEPS,
+}: StepBarProps) {
   const activeIndex = steps.findIndex((step) => step.key === currentStep);
 
   return (
@@ -23,7 +28,8 @@ export function StepBar({ currentStep, steps = DEFAULT_STEPS }: StepBarProps) {
       <ol className={styles.bar}>
         {steps.map((step, index) => {
           const isCurrent = step.key === currentStep;
-          const isDone = activeIndex > index;
+          const isDone =
+            activeIndex > index || (completeCurrentStep && isCurrent);
 
           return (
             <li
@@ -34,8 +40,9 @@ export function StepBar({ currentStep, steps = DEFAULT_STEPS }: StepBarProps) {
               <span
                 className={[
                   styles.pill,
-                  isCurrent ? styles.active : "",
+                  isCurrent && !completeCurrentStep ? styles.active : "",
                   isDone ? styles.done : "",
+                  isCurrent && completeCurrentStep ? styles.doneActive : "",
                 ]
                   .filter(Boolean)
                   .join(" ")}

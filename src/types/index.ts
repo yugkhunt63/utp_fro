@@ -221,6 +221,20 @@ export interface PublicShopInfo {
   address?: string;
 }
 
+export interface PublicShopDirectoryItem {
+  id?: string;
+  slug: string;
+  name: string;
+  address?: string | null;
+  availabilityLabel?: string | null;
+  isAvailable?: boolean | null;
+  supportedServices?: string[];
+}
+
+export type FetchPublicShopsResult =
+  | { status: "success"; shops: PublicShopDirectoryItem[] }
+  | { status: "unavailable"; message: string };
+
 export type FetchPublicShopResult =
   | { status: "success"; shop: PublicShopInfo }
   | { status: "not_found"; message: string }
@@ -309,6 +323,18 @@ export interface ConfirmedPrintSettings {
   pageSelectionMode: PageSelectionMode;
   customPageRange?: string;
   copies: number;
+  specialInstructions?: string;
+}
+
+export interface DocumentPrintDraft {
+  paperSize: string;
+  colorMode: PrintColorMode;
+  sides: PrintSidesMode;
+  orientation: PrintOrientation;
+  pageSelectionMode: PageSelectionMode;
+  customPageRange: string;
+  copiesInput: string;
+  specialInstructions: string;
 }
 
 export interface PrintQuoteRequest {
@@ -331,12 +357,25 @@ export type FetchPrintQuoteResult =
   | { status: "rejected"; message: string }
   | { status: "unavailable"; message: string };
 
+export interface OrderDocumentSummaryItem {
+  documentId: string;
+  uploadId: string;
+  fileName: string;
+  fileSize: number;
+  pageCount: number | null;
+  settings: ConfirmedPrintSettings;
+  quote: PrintQuoteData | null;
+}
+
 export interface ConfirmedPrintCheckoutState {
   shopSlug: string;
+  shopName?: string;
+  shopAddress?: string;
   upload: ConfirmedUploadReference;
   settings: ConfirmedPrintSettings;
-  quote: PrintQuoteData;
+  quote: PrintQuoteData | null;
   customerName?: string;
+  documentItems?: OrderDocumentSummaryItem[];
 }
 
 export type PaymentMethod = "online" | "cash";
@@ -356,6 +395,69 @@ export interface CreatedOrderInfo {
   paymentStatusLabel: string;
   checkoutUrl?: string;
   pickupCode?: string;
+  token?: string;
+  shopName?: string;
+  shopAddress?: string | null;
+  customerName?: string | null;
+  totalAmount?: number;
+  currencyCode?: string;
+  formattedTotal?: string;
+  transactionReference?: string | null;
+  orderStatus?: OrderLifecycleStatus;
+  orderStatusLabel?: string;
+  createdAt?: string;
+}
+
+export interface OrderConfirmationDocumentItem {
+  documentId?: string;
+  fileName: string;
+  fileSize?: number;
+  pageCount?: number | null;
+  selectedPagesSummary?: string;
+  paperSize: string;
+  colorMode: PrintColorMode;
+  sides: PrintSidesMode;
+  orientation: PrintOrientation;
+  copies: number;
+  specialInstructions?: string;
+  formattedItemTotal?: string;
+}
+
+export interface CustomerOrderConfirmation {
+  orderCode: string;
+  token: string;
+  pickupCode?: string | null;
+  shopSlug?: string;
+  shopName: string;
+  shopAddress?: string | null;
+  customerName?: string | null;
+  documents: OrderConfirmationDocumentItem[];
+  formattedTotal: string;
+  totalAmount?: number;
+  currencyCode?: string;
+  paymentMethod: PaymentMethod;
+  paymentMethodLabel: string;
+  paymentStatus: OrderPaymentStatus;
+  paymentStatusLabel: string;
+  transactionReference?: string | null;
+  orderStatus: OrderLifecycleStatus;
+  orderStatusLabel: string;
+  statusMessage?: string | null;
+  createdAt?: string;
+}
+
+export type FetchCustomerOrderConfirmationResult =
+  | { status: "success"; confirmation: CustomerOrderConfirmation }
+  | { status: "not_found"; message: string }
+  | { status: "invalid"; message: string }
+  | { status: "unavailable"; message: string };
+
+export interface OrderSubmissionItemPayload {
+  uploadId: string;
+  fileName: string;
+  settings: ConfirmedPrintSettings;
+  quoteReference?: string;
+  expectedTotalAmount?: number;
 }
 
 export interface CreateOrderPayload {
@@ -363,6 +465,7 @@ export interface CreateOrderPayload {
   uploadId: string;
   customerName?: string;
   settings: ConfirmedPrintSettings;
+  items?: OrderSubmissionItemPayload[];
   quoteReference?: string;
   expectedTotalAmount: number;
   currencyCode: string;
@@ -463,3 +566,47 @@ export type FetchOrderPreviewResult =
 export type LogoutResult =
   | { status: "success" }
   | { status: "unavailable"; message: string };
+
+export type LocalDocumentUploadStatus =
+  | "pending"
+  | "uploading"
+  | "confirmed"
+  | "error";
+
+export interface LocalSelectedDocument {
+  id: string;
+  file: File;
+  name: string;
+  size: number;
+  mimeType: string;
+  fileTypeLabel: string;
+  previewUrl: string | null;
+  previewKind: UploadPreviewKind | null;
+  pageCount: number | null;
+  validationError: string | null;
+  uploadStatus: LocalDocumentUploadStatus;
+  uploadError?: string | null;
+  uploadedReference?: ConfirmedUploadReference;
+}
+
+export interface BatchUploadProgress {
+  activeIndex: number;
+  totalFiles: number;
+  activeFileName: string;
+  activeProgress: UploadProgressState;
+}
+
+export type BatchUploadResult =
+  | { status: "confirmed"; uploads: ConfirmedUploadReference[] }
+  | {
+      status: "rejected";
+      message: string;
+      failedDocumentId: string;
+      confirmedUploads: ConfirmedUploadReference[];
+    }
+  | {
+      status: "unavailable";
+      message: string;
+      failedDocumentId: string;
+      confirmedUploads: ConfirmedUploadReference[];
+    };

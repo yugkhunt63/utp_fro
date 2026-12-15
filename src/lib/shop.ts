@@ -1,15 +1,23 @@
 import type {
+  BatchUploadProgress,
+  BatchUploadResult,
   ConfirmedUploadReference,
   CreateOrderPayload,
   CreateOrderResult,
+  CustomerOrderConfirmation,
+  FetchCustomerOrderConfirmationResult,
   FetchCustomerOrderResult,
   FetchPrintQuoteResult,
   FetchPublicShopResult,
+  FetchPublicShopsResult,
   FetchShopCapabilitiesResult,
   FetchUploadPreviewResult,
+  OrderConfirmationDocumentItem,
   OrderPaymentStatusResult,
   PendingOnlineCheckout,
+  PrintQuoteData,
   PrintQuoteRequest,
+  PublicShopDirectoryItem,
   PublicShopInfo,
   ReconcileOrderResult,
   RetryPaymentResult,
@@ -26,6 +34,7 @@ import {
 
 const ACTIVE_ORDERS_STORAGE_KEY = "utp_active_orders_v1";
 const PICKUP_CODES_STORAGE_KEY = "utp_order_pickup_codes_v1";
+const ORDER_CONFIRMATION_SNAPSHOT_PREFIX = "utp_order_confirmation_";
 const PENDING_CHECKOUT_KEY_PREFIX = "utp_pending_online_checkout_";
 
 const SHOP_UNAVAILABLE_MESSAGE =
@@ -57,6 +66,9 @@ const RETRY_PAYMENT_UNAVAILABLE_MESSAGE =
 
 const TRACKING_UNAVAILABLE_MESSAGE =
   "Order tracking is unavailable. Backend customer order-status API contract is not configured yet.";
+
+const ORDER_CONFIRMATION_UNAVAILABLE_MESSAGE =
+  "Order confirmation details are unavailable. Backend customer order-confirmation API contract is not configured yet.";
 
 interface ApiErrorBody {
   code?: string;
@@ -154,6 +166,105 @@ export async function fetchPublicShop(
     return {
       status: "unavailable",
       message: SHOP_UNAVAILABLE_MESSAGE,
+    };
+  }
+}
+
+const SHOPS_DIRECTORY_UNAVAILABLE_MESSAGE =
+  "Printing shop directory is currently unavailable. Please check the backend connection or scan the shop QR code directly.";
+
+/**
+ * Parses and validates a UTP shop QR code payload, returning the dynamic shop slug
+ * for /shop/[slug] or null when the QR content is not a valid UTP shop upload link.
+ */
+export function parseUtpShopSlugFromQr(rawValue: string): string | null {
+  const trimmed = rawValue.trim();
+  if (!trimmed) return null;
+
+  let pathname = "";
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      pathname = parsed.pathname;
+    } catch {
+      return null;
+    }
+  } else if (trimmed.startsWith("/")) {
+    pathname = trimmed.split(/[?#]/)[0] ?? "";
+  } else {
+    return null;
+  }
+
+  const match = /^\/shop\/([^/]+)\/?$/i.exec(pathname);
+  if (!match?.[1]) return null;
+
+  try {
+    const slug = decodeURIComponent(match[1]).trim();
+    if (!slug || slug.includes("..")) return null;
+    return slug;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Loads publicly listed printing shops from the customer API for /shops.
+ */
+export async function fetchPublicShops(): Promise<FetchPublicShopsResult> {
+  if (!CUSTOMER_API_BASE_URL) {
+    return {
+      status: "unavailable",
+      message: SHOPS_DIRECTORY_UNAVAILABLE_MESSAGE,
+    };
+  }
+
+  try {
+    const response = await customerFetch("/api/public/shops", {
+      method: "GET",
+    });
+
+    const body = await parseJsonSafe<
+      | PublicShopDirectoryItem[]
+      | ({ shops?: PublicShopDirectoryItem[] } & ApiErrorBody)
+    >(response);
+
+    if (!response.ok || !body) {
+      const errMessage =
+        !Array.isArray(body) && body?.message
+          ? body.message
+          : SHOPS_DIRECTORY_UNAVAILABLE_MESSAGE;
+      return {
+        status: "unavailable",
+        message: errMessage,
+      };
+    }
+
+    const rawList = Array.isArray(body)
+      ? body
+      : Array.isArray(body.shops)
+        ? body.shops
+        : null;
+
+    if (!rawList) {
+      return {
+        status: "unavailable",
+        message: SHOPS_DIRECTORY_UNAVAILABLE_MESSAGE,
+      };
+    }
+
+    const shops = rawList.filter(
+      (item): item is PublicShopDirectoryItem =>
+        Boolean(item && typeof item.slug === "string" && item.slug.trim() && typeof item.name === "string" && item.name.trim())
+    );
+
+    return {
+      status: "success",
+      shops,
+    };
+  } catch {
+    return {
+      status: "unavailable",
+      message: SHOPS_DIRECTORY_UNAVAILABLE_MESSAGE,
     };
   }
 }
@@ -440,10 +551,16 @@ export async function fetchPrintQuote(
 export async function createCustomerOrder(
   payload: CreateOrderPayload
 ): Promise<CreateOrderResult> {
+  const hasMissingItemUpload =
+    Array.isArray(payload.items) &&
+    payload.items.some((item) => !item.uploadId.trim());
+
   if (
     !payload.shopSlug.trim() ||
     !payload.uploadId.trim() ||
-    !payload.idempotencyKey.trim()
+    !payload.idempotencyKey.trim() ||
+    !payload.currencyCode.trim() ||
+    hasMissingItemUpload
   ) {
     return {
       status: "rejected",
@@ -775,4 +892,418 @@ export function clearPendingOnlineCheckout(shopSlug: string): void {
   } catch {
     // Ignore storage errors.
   }
+}
+
+/**
+ * Uploads one or more validated local documents through the existing chunked upload API
+ * without simulating server confirmation when the backend is unavailable.
+ */
+export async function uploadMultipleShopDocuments(params: {
+  shopSlug: string;
+  documents: Array<{ id: string; file: File; uploadedReference?: ConfirmedUploadReference }>;
+  customerName?: string;
+  onProgress?: (progress: BatchUploadProgress) => void;
+  uploadSingle?: (payload: UploadDocumentPayload) => Promise<UploadDocumentResult>;
+}): Promise<BatchUploadResult> {
+  const uploadSingleFn = params.uploadSingle ?? uploadShopDocument;
+  const confirmedUploads: ConfirmedUploadReference[] = [];
+  const totalFiles = params.documents.length;
+
+  for (let index = 0; index < totalFiles; index += 1) {
+    const doc = params.documents[index];
+    if (!doc) continue;
+
+    if (doc.uploadedReference) {
+      confirmedUploads.push(doc.uploadedReference);
+      continue;
+    }
+
+    const result = await uploadSingleFn({
+      shopSlug: params.shopSlug,
+      file: doc.file,
+      customerName: params.customerName,
+      onProgress: (activeProgress) => {
+        params.onProgress?.({
+          activeIndex: index,
+          totalFiles,
+          activeFileName: doc.file.name,
+          activeProgress,
+        });
+      },
+    });
+
+    if (result.status === "confirmed") {
+      confirmedUploads.push(result.upload);
+      continue;
+    }
+
+    if (result.status === "rejected") {
+      return {
+        status: "rejected",
+        message: result.message,
+        failedDocumentId: doc.id,
+        confirmedUploads,
+      };
+    }
+
+    return {
+      status: "unavailable",
+      message: result.message,
+      failedDocumentId: doc.id,
+      confirmedUploads,
+    };
+  }
+
+  return {
+    status: "confirmed",
+    uploads: confirmedUploads,
+  };
+}
+
+/**
+ * Fetches server-calculated print quotes for one or more uploaded documents
+ * and aggregates total price without ever computing fake client prices.
+ */
+export async function fetchMultiDocumentPrintQuotes(params: {
+  requests: Array<{ documentId: string; request: PrintQuoteRequest }>;
+  requestSingleQuote?: (request: PrintQuoteRequest) => Promise<FetchPrintQuoteResult>;
+}): Promise<
+  | {
+      status: "success";
+      quotesByDocumentId: Record<string, PrintQuoteData>;
+      combinedQuote: PrintQuoteData;
+    }
+  | { status: "rejected"; message: string }
+  | { status: "unavailable"; message: string }
+> {
+  const quoteFn = params.requestSingleQuote ?? fetchPrintQuote;
+  const quotesByDocumentId: Record<string, PrintQuoteData> = {};
+  let totalAmount = 0;
+  let totalPagesToPrint = 0;
+  let hasPageCounts = false;
+  let currencyCode = "";
+  let currencySymbol: string | undefined;
+  let primaryQuoteReference: string | undefined;
+
+  for (const item of params.requests) {
+    const result = await quoteFn(item.request);
+    if (result.status !== "success") {
+      return result;
+    }
+
+    quotesByDocumentId[item.documentId] = result.quote;
+    totalAmount += result.quote.totalAmount;
+    if (!currencyCode) {
+      currencyCode = result.quote.currencyCode;
+      currencySymbol = result.quote.currencySymbol;
+      primaryQuoteReference = result.quote.quoteReference;
+    }
+    if (typeof result.quote.pageCountToPrint === "number") {
+      totalPagesToPrint += result.quote.pageCountToPrint;
+      hasPageCounts = true;
+    }
+  }
+
+  const singleQuote =
+    params.requests.length === 1 && params.requests[0]
+      ? quotesByDocumentId[params.requests[0].documentId]
+      : undefined;
+
+  const formattedTotal =
+    singleQuote?.formattedTotal ??
+    (currencySymbol
+      ? `${currencySymbol}${totalAmount.toFixed(2)}`
+      : currencyCode
+        ? `${currencyCode} ${totalAmount.toFixed(2)}`
+        : totalAmount.toFixed(2));
+
+  return {
+    status: "success",
+    quotesByDocumentId,
+    combinedQuote: {
+      quoteReference: primaryQuoteReference,
+      totalAmount,
+      currencyCode,
+      currencySymbol,
+      formattedTotal,
+      pageCountToPrint: hasPageCounts ? totalPagesToPrint : undefined,
+    },
+  };
+}
+
+export interface OrderConfirmationSnapshot {
+  orderCode: string;
+  shopSlug?: string;
+  shopName?: string;
+  shopAddress?: string | null;
+  customerName?: string | null;
+  documents?: OrderConfirmationDocumentItem[];
+  formattedTotal?: string;
+  totalAmount?: number;
+  currencyCode?: string;
+  paymentMethod?: "online" | "cash";
+  transactionReference?: string | null;
+}
+
+/**
+ * Validates that a tracking code route parameter or input is non-empty and well-formed.
+ */
+export function validateOrderTrackingCode(
+  orderCode: string
+): { valid: true; normalized: string } | { valid: false; message: string } {
+  const normalized = orderCode.trim();
+  if (!normalized) {
+    return {
+      valid: false,
+      message: "Order reference is missing.",
+    };
+  }
+  if (normalized.length < 3 || /[\s\u0000-\u001f<>]/.test(normalized)) {
+    return {
+      valid: false,
+      message: "Invalid order reference format.",
+    };
+  }
+  return { valid: true, normalized };
+}
+
+/**
+ * Preserves submitted document and shop summary metadata across navigation to /order/success/[code]
+ * without generating tokens or faking backend responses.
+ */
+export function saveOrderConfirmationSnapshot(
+  snapshot: OrderConfirmationSnapshot
+): void {
+  const normalizedCode = snapshot.orderCode.trim();
+  if (typeof window === "undefined" || !normalizedCode) {
+    return;
+  }
+
+  try {
+    window.sessionStorage.setItem(
+      `${ORDER_CONFIRMATION_SNAPSHOT_PREFIX}${normalizedCode}`,
+      JSON.stringify({
+        ...snapshot,
+        orderCode: normalizedCode,
+      })
+    );
+  } catch {
+    // Ignore storage errors when browser storage is restricted.
+  }
+}
+
+/**
+ * Reads preserved non-sensitive order summary metadata for the exact orderCode in this session.
+ */
+export function getOrderConfirmationSnapshot(
+  orderCode: string
+): OrderConfirmationSnapshot | null {
+  const normalizedCode = orderCode.trim();
+  if (typeof window === "undefined" || !normalizedCode) {
+    return null;
+  }
+
+  try {
+    const raw = window.sessionStorage.getItem(
+      `${ORDER_CONFIRMATION_SNAPSHOT_PREFIX}${normalizedCode}`
+    );
+    if (!raw) return null;
+
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return null;
+    const candidate = parsed as OrderConfirmationSnapshot;
+    if (candidate.orderCode !== normalizedCode) return null;
+    return candidate;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Fetches verified order confirmation and token details for /order/success/[code]
+ * via GET without creating duplicate orders on refresh.
+ */
+export async function fetchCustomerOrderConfirmation(
+  orderCode: string
+): Promise<FetchCustomerOrderConfirmationResult> {
+  const validation = validateOrderTrackingCode(orderCode);
+  if (!validation.valid) {
+    return {
+      status: "invalid",
+      message: validation.message,
+    };
+  }
+
+  if (!CUSTOMER_API_BASE_URL) {
+    return {
+      status: "unavailable",
+      message: ORDER_CONFIRMATION_UNAVAILABLE_MESSAGE,
+    };
+  }
+
+  try {
+    const response = await customerFetch(
+      `/api/public/orders/${encodeURIComponent(validation.normalized)}/confirmation`,
+      { method: "GET" }
+    );
+
+    const body = await parseJsonSafe<
+      { confirmation?: Partial<CustomerOrderConfirmation>; order?: Partial<CustomerOrderConfirmation> } & ApiErrorBody
+    >(response);
+
+    if (response.status === 404) {
+      return {
+        status: "not_found",
+        message: body?.message || "Order not found.",
+      };
+    }
+
+    if (response.status === 400 || response.status === 422) {
+      return {
+        status: "invalid",
+        message: body?.message || "Invalid order reference.",
+      };
+    }
+
+    const payload = body?.confirmation ?? body?.order;
+    if (
+      !response.ok ||
+      !payload ||
+      !payload.orderCode?.trim() ||
+      !payload.token?.trim() ||
+      !payload.shopName?.trim()
+    ) {
+      return {
+        status: "unavailable",
+        message: body?.message || ORDER_CONFIRMATION_UNAVAILABLE_MESSAGE,
+      };
+    }
+
+    const snapshot = getOrderConfirmationSnapshot(validation.normalized);
+    const paymentMethod =
+      payload.paymentMethod ?? snapshot?.paymentMethod ?? "cash";
+
+    const confirmation: CustomerOrderConfirmation = {
+      orderCode: payload.orderCode.trim(),
+      token: payload.token.trim(),
+      pickupCode:
+        payload.pickupCode ?? getSavedOrderPickupCode(payload.orderCode.trim()),
+      shopSlug: payload.shopSlug ?? snapshot?.shopSlug,
+      shopName: payload.shopName.trim(),
+      shopAddress: payload.shopAddress ?? snapshot?.shopAddress ?? null,
+      customerName: payload.customerName ?? snapshot?.customerName ?? null,
+      documents:
+        Array.isArray(payload.documents) && payload.documents.length > 0
+          ? payload.documents
+          : snapshot?.documents ?? [],
+      formattedTotal:
+        payload.formattedTotal ?? snapshot?.formattedTotal ?? "Unavailable",
+      totalAmount: payload.totalAmount ?? snapshot?.totalAmount,
+      currencyCode: payload.currencyCode ?? snapshot?.currencyCode,
+      paymentMethod,
+      paymentMethodLabel:
+        payload.paymentMethodLabel ||
+        (paymentMethod === "online" ? "Online Payment" : "Pay at Shop"),
+      paymentStatus: payload.paymentStatus ?? "pending",
+      paymentStatusLabel:
+        payload.paymentStatusLabel ||
+        (paymentMethod === "online" ? "Payment verification pending" : "Pay at Shop — Pending"),
+      transactionReference:
+        payload.transactionReference ?? snapshot?.transactionReference ?? null,
+      orderStatus: payload.orderStatus ?? "queued",
+      orderStatusLabel: payload.orderStatusLabel || "Queued",
+      statusMessage: payload.statusMessage ?? null,
+      createdAt: payload.createdAt,
+    };
+
+    return {
+      status: "success",
+      confirmation,
+    };
+  } catch {
+    return {
+      status: "unavailable",
+      message: ORDER_CONFIRMATION_UNAVAILABLE_MESSAGE,
+    };
+  }
+}
+
+/**
+ * Formats a plain-text receipt for local download via the Save Token button.
+ */
+export function buildOrderReceiptText(
+  confirmation: CustomerOrderConfirmation,
+  pickupCode: string | null
+): string {
+  const lines: string[] = [
+    "UTP — Upload & Take Print",
+    "Order Confirmation & Token Receipt",
+    "========================================",
+    `Token Number: ${confirmation.token}`,
+    `Order Tracking Code: ${confirmation.orderCode}`,
+  ];
+
+  if (pickupCode) {
+    lines.push(`Pickup Code: ${pickupCode}`);
+  }
+
+  lines.push(
+    "",
+    "Shop Details",
+    "----------------------------------------",
+    `Shop: ${confirmation.shopName}`
+  );
+
+  if (confirmation.shopAddress) {
+    lines.push(`Address: ${confirmation.shopAddress}`);
+  }
+  if (confirmation.customerName) {
+    lines.push(`Customer: ${confirmation.customerName}`);
+  }
+
+  lines.push(
+    "",
+    "Payment & Status",
+    "----------------------------------------",
+    `Order Status: ${confirmation.orderStatusLabel}`,
+    `Payment Method: ${confirmation.paymentMethodLabel}`,
+    `Payment Status: ${confirmation.paymentStatusLabel}`,
+    `Total Amount: ${confirmation.formattedTotal}`
+  );
+
+  if (confirmation.transactionReference) {
+    lines.push(`Transaction Reference: ${confirmation.transactionReference}`);
+  }
+
+  if (confirmation.documents.length > 0) {
+    lines.push("", "Documents & Print Settings", "----------------------------------------");
+    confirmation.documents.forEach((doc, index) => {
+      const colorLabel = doc.colorMode === "color" ? "Colour" : "Black & White";
+      const sidesLabel =
+        doc.sides === "double" ? "Double-sided" : "Single-sided";
+      const orientationLabel =
+        doc.orientation === "landscape" ? "Landscape" : "Portrait";
+      const pagesText = doc.selectedPagesSummary || "All pages";
+      lines.push(
+        `${index + 1}. ${doc.fileName} — ${doc.paperSize}, ${colorLabel}, ${sidesLabel}, ${orientationLabel}, Pages: ${pagesText}, Copies: ${doc.copies}${doc.formattedItemTotal ? ` (${doc.formattedItemTotal})` : ""}`
+      );
+      if (doc.specialInstructions) {
+        lines.push(`   Note: ${doc.specialInstructions}`);
+      }
+    });
+  }
+
+  lines.push(
+    "",
+    "Collection Instructions",
+    "----------------------------------------",
+    `1. Visit ${confirmation.shopName} when your order reaches Printed status.`,
+    `2. Show Token Number ${confirmation.token} at the counter.`,
+    confirmation.paymentMethod === "cash"
+      ? "3. Pay using Cash or UPI when collecting your prints."
+      : "3. Online payment has been verified with the shop.",
+    "4. Keep your Order Tracking Code to check live order status anytime."
+  );
+
+  return lines.join("\n");
 }

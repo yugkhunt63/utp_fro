@@ -1,22 +1,45 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
+  AlertCircle,
   AlertTriangle,
+  ArrowLeft,
+  BookOpen,
+  Check,
+  CheckCircle2,
   Contrast,
+  CopyCheck,
+  File,
   FileSpreadsheet,
+  FileText,
+  Image as ImageIcon,
   Palette,
+  RectangleHorizontal,
+  RectangleVertical,
   RotateCcw,
 } from "lucide-react";
+import { fetchMultiDocumentPrintQuotes } from "@/lib/customerApi";
+import {
+  applyDraftToAllDocuments,
+  buildDefaultPrintDraft,
+  clampDraftToPrinters,
+  derivePrintOptionAvailability,
+  formatPageRangeSummary,
+  validateCopiesInput,
+  validateCustomPageRange,
+  validateDocumentDraft,
+  type OptionAvailability,
+} from "@/lib/printSettings";
 import type {
   ConfirmedPrintCheckoutState,
   ConfirmedPrintSettings,
   ConfirmedUploadReference,
+  DocumentPrintDraft,
   EnabledPrinterCapability,
   FetchPrintQuoteResult,
-  PageSelectionMode,
+  LocalSelectedDocument,
   PrintColorMode,
-  PrintOption,
   PrintOrientation,
   PrintQuoteData,
   PrintQuoteRequest,
@@ -25,9 +48,18 @@ import type {
 import { Button } from "./Button";
 import { Card } from "./Card";
 import { StickyCheckoutBar } from "./StickyCheckoutBar";
+import { StatusBadge } from "./StatusBadge";
 import { CopiesStepper, TapOptionGroup } from "./TapOptionGroup";
 import { TextField } from "./TextField";
+import { formatFileSize } from "./UploadDropzone";
 import styles from "./PrintOptions.module.css";
+
+export {
+  derivePrintOptionAvailability,
+  validateCopiesInput,
+  validateCustomPageRange,
+};
+export type { OptionAvailability };
 
 const QUOTE_DEBOUNCE_MS = 300;
 
@@ -46,267 +78,96 @@ const ORIENTATION_LABELS: Record<PrintOrientation, string> = {
   landscape: "Landscape",
 };
 
-export function validateCustomPageRange(
-  input: string,
-  pageCount: number | null
-): { valid: true } | { valid: false; error: string } {
-  if (pageCount === null || pageCount < 1) {
-    return {
-      valid: false,
-      error: "Waiting for document page count before validating custom pages.",
-    };
-  }
-
-  const trimmed = input.trim();
-  if (!trimmed) {
-    return {
-      valid: false,
-      error: "Enter at least one page or range (for example: 1-3, 5).",
-    };
-  }
-
-  const segments = trimmed.split(",");
-  for (const rawSegment of segments) {
-    const segment = rawSegment.trim();
-    if (!segment) {
-      return {
-        valid: false,
-        error: "Remove empty commas in your page selection.",
-      };
-    }
-
-    if (segment.includes("-")) {
-      const rangeMatch = /^(\d+)\s*-\s*(\d+)$/.exec(segment);
-      if (!rangeMatch) {
-        return {
-          valid: false,
-          error: `Invalid page range "${segment}". Use numbers like 1-3.`,
-        };
-      }
-
-      const start = Number(rangeMatch[1]);
-      const end = Number(rangeMatch[2]);
-
-      if (start === 0 || end === 0) {
-        return {
-          valid: false,
-          error: "Page numbers start at 1 (page 0 is not valid).",
-        };
-      }
-
-      if (start > end) {
-        return {
-          valid: false,
-          error: `Reversed range "${start}-${end}" is not valid. Use ${end}-${start}.`,
-        };
-      }
-
-      if (end > pageCount) {
-        return {
-          valid: false,
-          error: `Page ${end} exceeds the document length (${pageCount} page${pageCount === 1 ? "" : "s"}).`,
-        };
-      }
-    } else {
-      if (!/^\d+$/.test(segment)) {
-        return {
-          valid: false,
-          error: `Invalid page "${segment}". Use whole numbers like 1-3, 5.`,
-        };
-      }
-
-      const page = Number(segment);
-      if (page === 0) {
-        return {
-          valid: false,
-          error: "Page numbers start at 1 (page 0 is not valid).",
-        };
-      }
-
-      if (page > pageCount) {
-        return {
-          valid: false,
-          error: `Page ${page} exceeds the document length (${pageCount} page${pageCount === 1 ? "" : "s"}).`,
-        };
-      }
-    }
-  }
-
-  return { valid: true };
-}
-
-export function validateCopiesInput(
-  input: string
-): { valid: true; value: number } | { valid: false; error: string } {
-  const trimmed = input.trim();
-  if (!/^\d+$/.test(trimmed)) {
-    return {
-      valid: false,
-      error: "Copies must be a positive whole number.",
-    };
-  }
-
-  const value = Number(trimmed);
-  if (!Number.isSafeInteger(value) || value < 1) {
-    return {
-      valid: false,
-      error: "Copies must be at least 1.",
-    };
-  }
-
-  return { valid: true, value };
-}
-
-export interface OptionAvailability {
-  paperSizes: PrintOption[];
-  colorModes: PrintColorMode[];
-  sidesOptions: PrintSidesMode[];
-  orientations: PrintOrientation[];
-  matchingPrinters: EnabledPrinterCapability[];
-  incompatibilityReason: string | null;
-}
-
-export function derivePrintOptionAvailability(
-  printers: EnabledPrinterCapability[],
-  selection: {
-    paperSize: string;
-    colorMode: PrintColorMode;
-    sides: PrintSidesMode;
-    orientation: PrintOrientation;
-  }
-): OptionAvailability {
-  const paperMap = new Map<string, PrintOption>();
-  for (const printer of printers) {
-    for (const size of printer.paperSizes) {
-      if (!paperMap.has(size.value)) {
-        paperMap.set(size.value, size);
-      }
-    }
-  }
-  const paperSizes = Array.from(paperMap.values());
-
-  if (printers.length === 0) {
-    return {
-      paperSizes,
-      colorModes: [],
-      sidesOptions: [],
-      orientations: [],
-      matchingPrinters: [],
-      incompatibilityReason:
-        "No enabled printers are currently available at this shop.",
-    };
-  }
-
-  const printersForPaper = printers.filter((p) =>
-    p.paperSizes.some((s) => s.value === selection.paperSize)
-  );
-
-  const colorModes = Array.from(
-    new Set(printersForPaper.flatMap((p) => p.colorModes))
-  );
-
-  const printersForColor = printersForPaper.filter((p) =>
-    p.colorModes.includes(selection.colorMode)
-  );
-
-  const sidesOptions = Array.from(
-    new Set(printersForColor.flatMap((p) => p.sidesOptions))
-  );
-
-  const printersForSides = printersForColor.filter((p) =>
-    p.sidesOptions.includes(selection.sides)
-  );
-
-  const orientations = Array.from(
-    new Set(printersForSides.flatMap((p) => p.orientations))
-  );
-
-  const matchingPrinters = printersForSides.filter((p) =>
-    p.orientations.includes(selection.orientation)
-  );
-
-  let incompatibilityReason: string | null = null;
-  if (printersForPaper.length === 0) {
-    incompatibilityReason =
-      "No enabled printer supports the selected paper size. Choose another paper size.";
-  } else if (printersForColor.length === 0) {
-    incompatibilityReason =
-      "No enabled printer supports this colour mode on the selected paper size. Change Colour mode or Paper size.";
-  } else if (printersForSides.length === 0) {
-    incompatibilityReason =
-      "No enabled printer supports this sides setting with the chosen paper size and colour mode. Change Sides, Colour mode, or Paper size.";
-  } else if (matchingPrinters.length === 0) {
-    incompatibilityReason =
-      "No enabled printer supports this orientation with the other selected options. Change Orientation or another print setting.";
-  }
-
-  return {
-    paperSizes,
-    colorModes,
-    sidesOptions,
-    orientations,
-    matchingPrinters,
-    incompatibilityReason,
-  };
+export interface PrintDocumentInput {
+  documentId: string;
+  upload: ConfirmedUploadReference;
+  localDocument?: LocalSelectedDocument;
+  pageCount: number | null;
 }
 
 export interface PrintOptionsProps {
   shopSlug: string;
+  shopName?: string;
   upload: ConfirmedUploadReference;
   pageCount: number | null;
+  documents?: PrintDocumentInput[];
   initialSettings?: ConfirmedPrintSettings | null;
+  initialDraftsByDocId?: Record<string, DocumentPrintDraft>;
   capabilitiesLoading: boolean;
   capabilitiesError: string | null;
+  allowOfflineInspection?: boolean;
   printers: EnabledPrinterCapability[];
   onRetryCapabilities: () => void;
   onRequestQuote: (
     request: PrintQuoteRequest
   ) => Promise<FetchPrintQuoteResult>;
+  onDraftsChange?: (draftsByDocId: Record<string, DocumentPrintDraft>) => void;
+  onBackToUpload?: (draftsByDocId: Record<string, DocumentPrintDraft>) => void;
   onContinueToPayment: (handoff: ConfirmedPrintCheckoutState) => void;
 }
 
 export function PrintOptions({
   shopSlug,
+  shopName,
   upload,
   pageCount,
+  documents,
   initialSettings,
+  initialDraftsByDocId,
   capabilitiesLoading,
   capabilitiesError,
+  allowOfflineInspection = false,
   printers,
   onRetryCapabilities,
   onRequestQuote,
+  onDraftsChange,
+  onBackToUpload,
   onContinueToPayment,
 }: PrintOptionsProps) {
   const mountedRef = useRef(true);
   const latestQuoteReqIdRef = useRef(0);
+  const instructionsId = useId();
 
-  const [paperSize, setPaperSize] = useState(
-    initialSettings?.paperSize ?? ""
-  );
-  const [colorMode, setColorMode] = useState<PrintColorMode>(
-    initialSettings?.colorMode ?? "bw"
-  );
-  const [sides, setSides] = useState<PrintSidesMode>(
-    initialSettings?.sides ?? "single"
-  );
-  const [orientation, setOrientation] = useState<PrintOrientation>(
-    initialSettings?.orientation ?? "portrait"
-  );
-  const [pageSelectionMode, setPageSelectionMode] =
-    useState<PageSelectionMode>(initialSettings?.pageSelectionMode ?? "all");
-  const [customPageRange, setCustomPageRange] = useState(
-    initialSettings?.customPageRange ?? ""
-  );
-  const [copiesInput, setCopiesInput] = useState(
-    initialSettings ? String(initialSettings.copies) : "1"
+  const resolvedDocs: PrintDocumentInput[] = useMemo(() => {
+    if (documents && documents.length > 0) {
+      return documents;
+    }
+    return [
+      {
+        documentId: upload.uploadId || "primary-doc",
+        upload,
+        pageCount,
+      },
+    ];
+  }, [documents, pageCount, upload]);
+
+  const [activeDocId, setActiveDocId] = useState<string>(
+    resolvedDocs[0]?.documentId ?? "primary-doc"
   );
 
+  const [draftsByDocId, setDraftsByDocId] = useState<
+    Record<string, DocumentPrintDraft>
+  >(() => {
+    const map: Record<string, DocumentPrintDraft> = {};
+    for (const doc of resolvedDocs) {
+      const existing = initialDraftsByDocId?.[doc.documentId];
+      map[doc.documentId] = existing
+        ? { ...existing }
+        : buildDefaultPrintDraft(printers, initialSettings);
+    }
+    return map;
+  });
+  const draftsRef = useRef<Record<string, DocumentPrintDraft>>(draftsByDocId);
+  const initialDraftsByDocIdRef = useRef(initialDraftsByDocId);
+
+  const [applyAllFeedback, setApplyAllFeedback] = useState<string | null>(null);
   const [quoteRetryCounter, setQuoteRetryCounter] = useState(0);
   const [isQuotePending, setIsQuotePending] = useState(false);
   const [quoteError, setQuoteError] = useState<string | null>(null);
-  const [confirmedQuote, setConfirmedQuote] = useState<{
+  const [confirmedQuoteState, setConfirmedQuoteState] = useState<{
     selectionKey: string;
-    quote: PrintQuoteData;
+    quotesByDocumentId: Record<string, PrintQuoteData>;
+    combinedQuote: PrintQuoteData;
   } | null>(null);
 
   useEffect(() => {
@@ -317,125 +178,137 @@ export function PrintOptions({
   }, []);
 
   useEffect(() => {
-    if (printers.length === 0) return;
+    draftsRef.current = draftsByDocId;
+  }, [draftsByDocId]);
 
-    const allPaperSizes = printers.flatMap((p) => p.paperSizes);
-    const nextPaperSize = allPaperSizes.some((s) => s.value === paperSize)
-      ? paperSize
-      : (allPaperSizes[0]?.value ?? "");
+  useEffect(() => {
+    initialDraftsByDocIdRef.current = initialDraftsByDocId;
+  }, [initialDraftsByDocId]);
 
-    const printersForPaper = printers.filter((p) =>
-      p.paperSizes.some((s) => s.value === nextPaperSize)
-    );
-    const validColors = Array.from(
-      new Set(printersForPaper.flatMap((p) => p.colorModes))
-    );
-    const nextColor = validColors.includes(colorMode)
-      ? colorMode
-      : (validColors[0] ?? colorMode);
-
-    const printersForColor = printersForPaper.filter((p) =>
-      p.colorModes.includes(nextColor)
-    );
-    const validSides = Array.from(
-      new Set(printersForColor.flatMap((p) => p.sidesOptions))
-    );
-    const nextSides = validSides.includes(sides)
-      ? sides
-      : (validSides[0] ?? sides);
-
-    const printersForSides = printersForColor.filter((p) =>
-      p.sidesOptions.includes(nextSides)
-    );
-    const validOrientations = Array.from(
-      new Set(printersForSides.flatMap((p) => p.orientations))
-    );
-    const nextOrientation = validOrientations.includes(orientation)
-      ? orientation
-      : (validOrientations[0] ?? orientation);
-
-    if (nextPaperSize !== paperSize) setPaperSize(nextPaperSize);
-    if (nextColor !== colorMode) setColorMode(nextColor);
-    if (nextSides !== sides) setSides(nextSides);
-    if (nextOrientation !== orientation) setOrientation(nextOrientation);
-  }, [printers, paperSize, colorMode, sides, orientation]);
-
-  const availability = useMemo(
-    () =>
-      derivePrintOptionAvailability(printers, {
-        paperSize,
-        colorMode,
-        sides,
-        orientation,
-      }),
-    [printers, paperSize, colorMode, sides, orientation]
-  );
-
-  const pageRangeValidation = useMemo(() => {
-    if (pageSelectionMode === "all") {
-      return { valid: true as const };
+  // Ensure activeDocId stays valid when document list updates
+  useEffect(() => {
+    if (!resolvedDocs.some((d) => d.documentId === activeDocId)) {
+      setActiveDocId(resolvedDocs[0]?.documentId ?? "");
     }
-    return validateCustomPageRange(customPageRange, pageCount);
-  }, [pageSelectionMode, customPageRange, pageCount]);
+  }, [activeDocId, resolvedDocs]);
 
-  const copiesValidation = useMemo(
-    () => validateCopiesInput(copiesInput),
-    [copiesInput]
-  );
+  // Ensure every document has an initialized draft & clamp incompatible options once printers load
+  useEffect(() => {
+    setDraftsByDocId((prev) => {
+      let changed = false;
+      const next: Record<string, DocumentPrintDraft> = {};
+      for (const doc of resolvedDocs) {
+        const base =
+          prev[doc.documentId] ??
+          initialDraftsByDocIdRef.current?.[doc.documentId] ??
+          buildDefaultPrintDraft(printers, initialSettings);
+        const clamped =
+          printers.length > 0 ? clampDraftToPrinters(base, printers) : base;
+        next[doc.documentId] = clamped;
+        if (!prev[doc.documentId] || clamped !== prev[doc.documentId]) {
+          changed = true;
+        }
+      }
+      if (!changed && Object.keys(prev).length === resolvedDocs.length) {
+        return prev;
+      }
+      return next;
+    });
+  }, [initialSettings, printers, resolvedDocs]);
 
-  const isFormValid =
-    Boolean(paperSize) &&
-    availability.matchingPrinters.length > 0 &&
-    pageCount !== null &&
-    pageCount >= 1 &&
-    pageRangeValidation.valid &&
-    copiesValidation.valid;
+  const updateActiveDraft = (patch: Partial<DocumentPrintDraft>) => {
+    const currentMap = draftsRef.current;
+    const current =
+      currentMap[activeDocId] ?? buildDefaultPrintDraft(printers, initialSettings);
+    const nextDocDraft =
+      printers.length > 0
+        ? clampDraftToPrinters({ ...current, ...patch }, printers)
+        : { ...current, ...patch };
+    const nextMap = { ...currentMap, [activeDocId]: nextDocDraft };
+    draftsRef.current = nextMap;
+    setApplyAllFeedback(null);
+    setDraftsByDocId(nextMap);
+    onDraftsChange?.(nextMap);
+  };
 
-  const validatedSettings: ConfirmedPrintSettings | null = useMemo(() => {
-    if (!isFormValid || !copiesValidation.valid) {
-      return null;
+  const handleApplyToAll = () => {
+    const currentMap = draftsRef.current;
+    const activeDraft =
+      currentMap[activeDocId] ??
+      buildDefaultPrintDraft(printers, initialSettings);
+    const nextMap = applyDraftToAllDocuments(
+      resolvedDocs.map((d) => d.documentId),
+      activeDraft
+    );
+    draftsRef.current = nextMap;
+    setDraftsByDocId(nextMap);
+    onDraftsChange?.(nextMap);
+    setApplyAllFeedback(
+      `Applied settings to all ${resolvedDocs.length} document${resolvedDocs.length === 1 ? "" : "s"}.`
+    );
+  };
+
+  const validationByDocId = useMemo(() => {
+    const result: Record<
+      string,
+      ReturnType<typeof validateDocumentDraft>
+    > = {};
+    for (const doc of resolvedDocs) {
+      const draft =
+        draftsByDocId[doc.documentId] ??
+        buildDefaultPrintDraft(printers, initialSettings);
+      result[doc.documentId] = validateDocumentDraft({
+        draft,
+        pageCount: doc.pageCount,
+        printers,
+      });
     }
-    return {
-      paperSize,
-      colorMode,
-      sides,
-      orientation,
-      pageSelectionMode,
-      customPageRange:
-        pageSelectionMode === "custom" ? customPageRange.trim() : undefined,
-      copies: copiesValidation.value,
-    };
-  }, [
-    isFormValid,
-    copiesValidation,
-    paperSize,
-    colorMode,
-    sides,
-    orientation,
-    pageSelectionMode,
-    customPageRange,
-  ]);
+    return result;
+  }, [draftsByDocId, initialSettings, printers, resolvedDocs]);
+
+  const activeDoc =
+    resolvedDocs.find((d) => d.documentId === activeDocId) ?? resolvedDocs[0];
+  const activeDraft =
+    (activeDoc ? draftsByDocId[activeDoc.documentId] : undefined) ??
+    buildDefaultPrintDraft(printers, initialSettings);
+  const activeValidation = activeDoc
+    ? validationByDocId[activeDoc.documentId]
+    : undefined;
+
+  const allDocumentsValid =
+    resolvedDocs.length > 0 &&
+    resolvedDocs.every(
+      (doc) => Boolean(validationByDocId[doc.documentId]?.confirmedSettings)
+    );
+
+  const canFetchServerQuotes =
+    !capabilitiesLoading &&
+    !capabilitiesError &&
+    printers.length > 0 &&
+    allDocumentsValid &&
+    resolvedDocs.every((doc) => Boolean(doc.upload.uploadId));
 
   const currentSelectionKey = useMemo(() => {
-    if (!validatedSettings) return null;
-    return JSON.stringify({
-      shopSlug,
-      uploadId: upload.uploadId,
-      settings: validatedSettings,
-    });
-  }, [shopSlug, upload.uploadId, validatedSettings]);
+    if (!canFetchServerQuotes) return null;
+    return JSON.stringify(
+      resolvedDocs.map((doc) => ({
+        shopSlug,
+        uploadId: doc.upload.uploadId,
+        settings: validationByDocId[doc.documentId]?.confirmedSettings,
+      }))
+    );
+  }, [canFetchServerQuotes, resolvedDocs, shopSlug, validationByDocId]);
 
-  const triggerQuoteFetch = useCallback(
+  const triggerQuotesFetch = useCallback(
     async (
       requestId: number,
       selectionKey: string,
-      settings: ConfirmedPrintSettings
+      quoteRequests: Array<{ documentId: string; request: PrintQuoteRequest }>
     ) => {
       try {
-        const result = await onRequestQuote({
-          shopSlug,
-          uploadId: upload.uploadId,
-          settings,
+        const result = await fetchMultiDocumentPrintQuotes({
+          requests: quoteRequests,
+          requestSingleQuote: onRequestQuote,
         });
 
         if (!mountedRef.current || requestId !== latestQuoteReqIdRef.current) {
@@ -443,17 +316,21 @@ export function PrintOptions({
         }
 
         if (result.status === "success") {
-          setConfirmedQuote({ selectionKey, quote: result.quote });
+          setConfirmedQuoteState({
+            selectionKey,
+            quotesByDocumentId: result.quotesByDocumentId,
+            combinedQuote: result.combinedQuote,
+          });
           setQuoteError(null);
         } else {
-          setConfirmedQuote(null);
+          setConfirmedQuoteState(null);
           setQuoteError(result.message);
         }
       } catch {
         if (!mountedRef.current || requestId !== latestQuoteReqIdRef.current) {
           return;
         }
-        setConfirmedQuote(null);
+        setConfirmedQuoteState(null);
         setQuoteError("Unable to fetch live price. Please retry.");
       } finally {
         if (mountedRef.current && requestId === latestQuoteReqIdRef.current) {
@@ -461,15 +338,32 @@ export function PrintOptions({
         }
       }
     },
-    [onRequestQuote, shopSlug, upload.uploadId]
+    [onRequestQuote]
   );
 
   useEffect(() => {
-    if (!currentSelectionKey || !validatedSettings) {
+    if (!currentSelectionKey || !canFetchServerQuotes) {
       latestQuoteReqIdRef.current += 1;
       setIsQuotePending(false);
       setQuoteError(null);
       return;
+    }
+
+    const quoteRequests: Array<{
+      documentId: string;
+      request: PrintQuoteRequest;
+    }> = [];
+    for (const doc of resolvedDocs) {
+      const settings = validationByDocId[doc.documentId]?.confirmedSettings;
+      if (!settings) return;
+      quoteRequests.push({
+        documentId: doc.documentId,
+        request: {
+          shopSlug,
+          uploadId: doc.upload.uploadId,
+          settings,
+        },
+      });
     }
 
     const requestId = latestQuoteReqIdRef.current + 1;
@@ -478,51 +372,231 @@ export function PrintOptions({
     setQuoteError(null);
 
     const timerId = window.setTimeout(() => {
-      void triggerQuoteFetch(requestId, currentSelectionKey, validatedSettings);
+      void triggerQuotesFetch(requestId, currentSelectionKey, quoteRequests);
     }, QUOTE_DEBOUNCE_MS);
 
     return () => {
       window.clearTimeout(timerId);
     };
   }, [
+    canFetchServerQuotes,
     currentSelectionKey,
-    validatedSettings,
     quoteRetryCounter,
-    triggerQuoteFetch,
+    resolvedDocs,
+    shopSlug,
+    triggerQuotesFetch,
+    validationByDocId,
   ]);
 
-  const activeQuote =
-    confirmedQuote && confirmedQuote.selectionKey === currentSelectionKey
-      ? confirmedQuote.quote
+  const activeQuotes =
+    confirmedQuoteState &&
+    confirmedQuoteState.selectionKey === currentSelectionKey
+      ? confirmedQuoteState
       : null;
 
   const canContinue =
-    Boolean(validatedSettings) &&
-    Boolean(activeQuote) &&
+    canFetchServerQuotes &&
+    Boolean(activeQuotes) &&
     !isQuotePending &&
-    !quoteError &&
-    availability.matchingPrinters.length > 0;
+    !quoteError;
 
   const handleContinue = () => {
-    if (!canContinue || !validatedSettings || !activeQuote) {
-      return;
-    }
+    if (!canContinue || !activeQuotes || !activeDoc) return;
+    const primarySettings =
+      validationByDocId[activeDoc.documentId]?.confirmedSettings ??
+      validationByDocId[resolvedDocs[0].documentId]?.confirmedSettings;
+    if (!primarySettings) return;
+
     onContinueToPayment({
       shopSlug,
-      upload,
-      settings: validatedSettings,
-      quote: activeQuote,
+      upload: resolvedDocs[0]?.upload ?? upload,
+      settings: primarySettings,
+      quote: activeQuotes.combinedQuote,
+      documentItems: resolvedDocs.map((doc) => ({
+        documentId: doc.documentId,
+        uploadId: doc.upload.uploadId,
+        fileName: doc.localDocument?.name ?? doc.upload.fileName,
+        fileSize: doc.localDocument?.size ?? 0,
+        pageCount: doc.pageCount,
+        settings:
+          validationByDocId[doc.documentId]?.confirmedSettings ??
+          primarySettings,
+        quote: activeQuotes.quotesByDocumentId[doc.documentId] ?? null,
+      })),
     });
   };
 
-  const numericCopies = copiesValidation.valid ? copiesValidation.value : 1;
+  const numericCopies = activeValidation?.copiesValidation.valid
+    ? activeValidation.copiesValidation.value
+    : 1;
+
+  const showControlsOffline =
+    allowOfflineInspection && (Boolean(capabilitiesError) || printers.length === 0);
+
+  const showControls =
+    (!capabilitiesLoading && !capabilitiesError && printers.length > 0) ||
+    showControlsOffline;
+
+  const paperOptions =
+    activeValidation && activeValidation.availability.paperSizes.length > 0
+      ? activeValidation.availability.paperSizes
+      : showControlsOffline
+        ? [
+            { value: "A4", label: "A4" },
+            { value: "A3", label: "A3" },
+          ]
+        : [];
+
+  const colorOptions: PrintColorMode[] =
+    activeValidation && activeValidation.availability.colorModes.length > 0
+      ? activeValidation.availability.colorModes
+      : showControlsOffline
+        ? ["bw", "color"]
+        : [];
+
+  const sidesOptions: PrintSidesMode[] =
+    activeValidation && activeValidation.availability.sidesOptions.length > 0
+      ? activeValidation.availability.sidesOptions
+      : showControlsOffline
+        ? ["single", "double"]
+        : [];
+
+  const orientationOptions: PrintOrientation[] =
+    activeValidation && activeValidation.availability.orientations.length > 0
+      ? activeValidation.availability.orientations
+      : showControlsOffline
+        ? ["portrait", "landscape"]
+        : [];
+
+  const effectivePaperSize =
+    activeDraft.paperSize || paperOptions[0]?.value || "";
 
   return (
     <div className={styles.wrapper}>
+      {/* Document selector & Apply to All header */}
+      <Card as="section" aria-labelledby="documents-config-heading">
+        <div className={styles.docsTopRow}>
+          <div>
+            <h2 id="documents-config-heading" className={styles.sectionTitle}>
+              Documents ({resolvedDocs.length})
+            </h2>
+            {shopName && (
+              <p className={styles.shopNote}>Printing at {shopName}</p>
+            )}
+          </div>
+
+          {resolvedDocs.length > 1 && showControls && (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={handleApplyToAll}
+            >
+              <CopyCheck size={16} aria-hidden="true" />
+              <span>Apply to All Documents</span>
+            </Button>
+          )}
+        </div>
+
+        {applyAllFeedback && (
+          <p role="status" className={styles.applyFeedback}>
+            <Check size={15} aria-hidden="true" />
+            <span>{applyAllFeedback}</span>
+          </p>
+        )}
+
+        <ul className={styles.docSelectorList}>
+          {resolvedDocs.map((doc) => {
+            const isSelected = doc.documentId === activeDoc?.documentId;
+            const docVal = validationByDocId[doc.documentId];
+            const isDocValid = showControlsOffline
+              ? (docVal?.copiesValidation.valid ?? true) &&
+                (docVal?.pageRangeValidation.valid ?? true)
+              : Boolean(docVal?.isValid);
+            const docQuote = activeQuotes?.quotesByDocumentId[doc.documentId];
+            const docName = doc.localDocument?.name ?? doc.upload.fileName;
+            const docSize = doc.localDocument?.size;
+            const docKind = doc.localDocument?.previewKind;
+
+            return (
+              <li key={doc.documentId}>
+                <button
+                  type="button"
+                  aria-current={isSelected ? "true" : undefined}
+                  onClick={() => {
+                    setActiveDocId(doc.documentId);
+                    setApplyAllFeedback(null);
+                  }}
+                  className={[
+                    styles.docSelectorBtn,
+                    isSelected ? styles.docSelectorBtnActive : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                >
+                  <div className={styles.docBtnLeft}>
+                    <span className={styles.docBtnIcon} aria-hidden="true">
+                      {docKind === "image" ? (
+                        <ImageIcon size={18} />
+                      ) : (
+                        <FileText size={18} />
+                      )}
+                    </span>
+                    <div className={styles.docBtnInfo}>
+                      <span className={styles.docBtnName}>{docName}</span>
+                      <span className={styles.docBtnMeta}>
+                        {docSize !== undefined && (
+                          <span className="utp-tabular">
+                            {formatFileSize(docSize)} &middot;{" "}
+                          </span>
+                        )}
+                        <span className="utp-tabular">
+                          {doc.pageCount !== null
+                            ? `${doc.pageCount} ${doc.pageCount === 1 ? "page" : "pages"}`
+                            : "Pages checked by server"}
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className={styles.docBtnRight}>
+                    {docQuote && (
+                      <span className={`${styles.docBtnPrice} utp-tabular`}>
+                        {docQuote.formattedTotal}
+                      </span>
+                    )}
+                    <StatusBadge
+                      variant={isDocValid ? "success" : "warning"}
+                      icon={isDocValid ? CheckCircle2 : AlertCircle}
+                      label={isDocValid ? "Configured" : "Needs attention"}
+                    />
+                  </div>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </Card>
+
+      {/* Print configuration form for the active document */}
       <Card as="section" aria-labelledby="print-options-heading">
-        <h2 id="print-options-heading" className={styles.title}>
-          Customize print settings
-        </h2>
+        <div className={styles.configHeader}>
+          <h2 id="print-options-heading" className={styles.title}>
+            Print settings
+            {activeDoc
+              ? ` — ${activeDoc.localDocument?.name ?? activeDoc.upload.fileName}`
+              : ""}
+          </h2>
+          {resolvedDocs.length === 1 && showControls && (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={handleApplyToAll}
+            >
+              <CopyCheck size={15} aria-hidden="true" />
+              <span>Apply to All Documents</span>
+            </Button>
+          )}
+        </div>
 
         {capabilitiesLoading && (
           <p className={styles.mutedText}>Loading available print options…</p>
@@ -550,13 +624,24 @@ export function PrintOptions({
           </p>
         )}
 
-        {!capabilitiesLoading && !capabilitiesError && printers.length > 0 && (
+        {showControls && (
           <div className={styles.form}>
+            {showControlsOffline && (
+              <div role="status" className={styles.warningBanner}>
+                <AlertTriangle size={18} aria-hidden="true" />
+                <span>
+                  Shop printer capabilities and live pricing APIs are not
+                  connected. Previewing controls using local document metadata
+                  only—order summary requires live backend pricing.
+                </span>
+              </div>
+            )}
+
             <TapOptionGroup
-              label="Colour"
-              value={colorMode}
-              onChange={setColorMode}
-              options={availability.colorModes.map((mode) => ({
+              label="Print colour"
+              value={activeDraft.colorMode}
+              onChange={(colorMode) => updateActiveDraft({ colorMode })}
+              options={colorOptions.map((mode) => ({
                 value: mode,
                 label: COLOR_MODE_LABELS[mode],
                 icon: mode === "color" ? Palette : Contrast,
@@ -565,10 +650,10 @@ export function PrintOptions({
 
             <TapOptionGroup
               label="Paper size"
-              value={paperSize}
-              columns={availability.paperSizes.length >= 3 ? 3 : 2}
-              onChange={setPaperSize}
-              options={availability.paperSizes.map((opt) => ({
+              value={effectivePaperSize}
+              columns={paperOptions.length >= 3 ? 3 : 2}
+              onChange={(paperSize) => updateActiveDraft({ paperSize })}
+              options={paperOptions.map((opt) => ({
                 value: opt.value,
                 label: opt.label,
                 icon: FileSpreadsheet,
@@ -576,60 +661,47 @@ export function PrintOptions({
             />
 
             <TapOptionGroup
-              label="Sides"
-              value={sides}
-              onChange={setSides}
-              options={availability.sidesOptions.map((sideOpt) => ({
+              label="Print sides"
+              value={activeDraft.sides}
+              onChange={(sides) => updateActiveDraft({ sides })}
+              options={sidesOptions.map((sideOpt) => ({
                 value: sideOpt,
                 label: SIDES_LABELS[sideOpt],
+                icon: sideOpt === "double" ? BookOpen : File,
               }))}
             />
 
             <TapOptionGroup
               label="Orientation"
-              value={orientation}
-              onChange={setOrientation}
-              options={availability.orientations.map((orient) => ({
+              value={activeDraft.orientation}
+              onChange={(orientation) => updateActiveDraft({ orientation })}
+              options={orientationOptions.map((orient) => ({
                 value: orient,
                 label: ORIENTATION_LABELS[orient],
+                icon:
+                  orient === "landscape"
+                    ? RectangleHorizontal
+                    : RectangleVertical,
               }))}
             />
 
-            {availability.incompatibilityReason && (
-              <div role="alert" className={styles.warningBanner}>
-                <AlertTriangle size={18} aria-hidden="true" />
-                <span>{availability.incompatibilityReason}</span>
-              </div>
-            )}
+            {!showControlsOffline &&
+              activeValidation?.availability.incompatibilityReason && (
+                <div role="alert" className={styles.warningBanner}>
+                  <AlertTriangle size={18} aria-hidden="true" />
+                  <span>
+                    {activeValidation.availability.incompatibilityReason}
+                  </span>
+                </div>
+              )}
 
             <fieldset className={styles.fieldset}>
-              <legend className={styles.legend}>Pages to print</legend>
+              <legend className={styles.legend}>Page range</legend>
               <div className={styles.radioRow}>
                 <label
                   className={[
                     styles.radioLabel,
-                    pageSelectionMode === "all" ? styles.radioLabelActive : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" ")}
-                >
-                  <input
-                    type="radio"
-                    name="pageSelectionMode"
-                    value="all"
-                    checked={pageSelectionMode === "all"}
-                    onChange={() => setPageSelectionMode("all")}
-                    className={styles.radioInput}
-                  />
-                  <span>
-                    All pages{pageCount !== null ? ` (${pageCount})` : ""}
-                  </span>
-                </label>
-
-                <label
-                  className={[
-                    styles.radioLabel,
-                    pageSelectionMode === "custom"
+                    activeDraft.pageSelectionMode === "all"
                       ? styles.radioLabelActive
                       : "",
                   ]
@@ -638,10 +710,41 @@ export function PrintOptions({
                 >
                   <input
                     type="radio"
-                    name="pageSelectionMode"
+                    name={`pageSelectionMode-${activeDoc?.documentId ?? "doc"}`}
+                    value="all"
+                    checked={activeDraft.pageSelectionMode === "all"}
+                    onChange={() =>
+                      updateActiveDraft({ pageSelectionMode: "all" })
+                    }
+                    className={styles.radioInput}
+                  />
+                  <span>
+                    All pages
+                    {activeDoc?.pageCount !== null &&
+                    activeDoc?.pageCount !== undefined
+                      ? ` (${activeDoc.pageCount})`
+                      : ""}
+                  </span>
+                </label>
+
+                <label
+                  className={[
+                    styles.radioLabel,
+                    activeDraft.pageSelectionMode === "custom"
+                      ? styles.radioLabelActive
+                      : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                >
+                  <input
+                    type="radio"
+                    name={`pageSelectionMode-${activeDoc?.documentId ?? "doc"}`}
                     value="custom"
-                    checked={pageSelectionMode === "custom"}
-                    onChange={() => setPageSelectionMode("custom")}
+                    checked={activeDraft.pageSelectionMode === "custom"}
+                    onChange={() =>
+                      updateActiveDraft({ pageSelectionMode: "custom" })
+                    }
                     className={styles.radioInput}
                   />
                   <span>Custom pages</span>
@@ -649,32 +752,66 @@ export function PrintOptions({
               </div>
             </fieldset>
 
-            {pageSelectionMode === "custom" && (
+            {activeDraft.pageSelectionMode === "custom" && (
               <TextField
-                label="Page range"
+                label="Custom page range"
                 type="text"
                 name="customPageRange"
                 placeholder="1-3, 5"
                 hint={
-                  pageCount !== null
-                    ? `Enter pages or ranges between 1 and ${pageCount} (example: 1-3, 5).`
+                  activeDoc?.pageCount !== null &&
+                  activeDoc?.pageCount !== undefined
+                    ? `Enter pages or ranges between 1 and ${activeDoc.pageCount} (example: 1-3, 5).`
                     : "Example: 1-3, 5"
                 }
-                value={customPageRange}
-                onChange={(event) => setCustomPageRange(event.target.value)}
+                value={activeDraft.customPageRange}
+                onChange={(event) =>
+                  updateActiveDraft({ customPageRange: event.target.value })
+                }
                 error={
-                  !pageRangeValidation.valid
-                    ? pageRangeValidation.error
+                  activeValidation &&
+                  !activeValidation.pageRangeValidation.valid
+                    ? activeValidation.pageRangeValidation.error
                     : undefined
                 }
               />
             )}
 
             <CopiesStepper
-              label="Copies"
+              label="Number of copies"
               value={numericCopies}
-              onChange={(nextCopies) => setCopiesInput(String(nextCopies))}
+              inputValue={activeDraft.copiesInput}
+              error={
+                activeValidation && !activeValidation.copiesValidation.valid
+                  ? activeValidation.copiesValidation.error
+                  : undefined
+              }
+              onChange={(nextCopies) =>
+                updateActiveDraft({ copiesInput: String(nextCopies) })
+              }
+              onInputChange={(nextRaw) =>
+                updateActiveDraft({ copiesInput: nextRaw })
+              }
             />
+
+            <div className={styles.instructionsGroup}>
+              <label htmlFor={instructionsId} className={styles.legend}>
+                Special printing instructions (optional)
+              </label>
+              <textarea
+                id={instructionsId}
+                rows={3}
+                maxLength={300}
+                placeholder="Example: Staple top-left, spiral bind, or print cover on thicker paper"
+                value={activeDraft.specialInstructions}
+                onChange={(event) =>
+                  updateActiveDraft({
+                    specialInstructions: event.target.value,
+                  })
+                }
+                className={styles.textarea}
+              />
+            </div>
 
             {quoteError && !isQuotePending && (
               <div role="alert" className={styles.quoteErrorBox}>
@@ -685,7 +822,7 @@ export function PrintOptions({
                   onClick={() => setQuoteRetryCounter((c) => c + 1)}
                 >
                   <RotateCcw size={16} aria-hidden="true" />
-                  <span>Retry</span>
+                  <span>Retry price check</span>
                 </Button>
               </div>
             )}
@@ -693,18 +830,88 @@ export function PrintOptions({
         )}
       </Card>
 
-      {!capabilitiesLoading && !capabilitiesError && printers.length > 0 && (
+      {/* Dynamic Print Configuration Summary */}
+      <Card as="section" aria-labelledby="config-summary-heading">
+        <div className={styles.summaryHeader}>
+          <h2 id="config-summary-heading" className={styles.sectionTitle}>
+            Print configuration summary
+          </h2>
+          <span className={styles.summaryEstimate}>
+            {isQuotePending
+              ? "Updating price…"
+              : activeQuotes
+                ? `Estimated total: ${activeQuotes.combinedQuote.formattedTotal}`
+                : "Price calculated by shop API"}
+          </span>
+        </div>
+
+        <ul className={styles.summaryList}>
+          {resolvedDocs.map((doc) => {
+            const draft =
+              draftsByDocId[doc.documentId] ??
+              buildDefaultPrintDraft(printers, initialSettings);
+            const docQuote = activeQuotes?.quotesByDocumentId[doc.documentId];
+            const docName = doc.localDocument?.name ?? doc.upload.fileName;
+            const paperLabel =
+              paperOptions.find((p) => p.value === draft.paperSize)?.label ||
+              draft.paperSize ||
+              "Pending printer paper size";
+
+            return (
+              <li key={doc.documentId} className={styles.summaryItem}>
+                <div className={styles.summaryItemTop}>
+                  <span className={styles.summaryDocName}>{docName}</span>
+                  <span className={`${styles.summaryDocPrice} utp-tabular`}>
+                    {docQuote ? docQuote.formattedTotal : "—"}
+                  </span>
+                </div>
+                <p className={styles.summarySpecs}>
+                  {COLOR_MODE_LABELS[draft.colorMode]} &middot; {paperLabel}{" "}
+                  &middot; {SIDES_LABELS[draft.sides]} &middot;{" "}
+                  {ORIENTATION_LABELS[draft.orientation]} &middot; Pages:{" "}
+                  {formatPageRangeSummary(
+                    draft.pageSelectionMode,
+                    draft.customPageRange,
+                    doc.pageCount
+                  )}{" "}
+                  &middot; Copies: {draft.copiesInput || "—"}
+                </p>
+                {draft.specialInstructions.trim() && (
+                  <p className={styles.summaryNote}>
+                    Note: {draft.specialInstructions.trim()}
+                  </p>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+
+        {onBackToUpload && (
+          <div className={styles.navActionsRow}>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => onBackToUpload(draftsByDocId)}
+            >
+              <ArrowLeft size={16} aria-hidden="true" />
+              <span>Back to Upload</span>
+            </Button>
+          </div>
+        )}
+      </Card>
+
+      {showControls && (
         <div className={styles.stickyWrap}>
           <StickyCheckoutBar
-            priceLabel={isQuotePending ? "Price" : "Total"}
+            priceLabel={isQuotePending ? "Estimated price" : "Estimated total"}
             priceDisplay={
               isQuotePending
                 ? "Updating price…"
-                : activeQuote
-                  ? activeQuote.formattedTotal
+                : activeQuotes
+                  ? activeQuotes.combinedQuote.formattedTotal
                   : "—"
             }
-            actionLabel="Continue to payment"
+            actionLabel="Continue to Order Summary"
             disabled={!canContinue}
             loading={isQuotePending}
             onAction={handleContinue}

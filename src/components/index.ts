@@ -18,6 +18,17 @@ export { CmykStrip } from "./CmykStrip";
 export { CustomerOrderStatus } from "./CustomerOrderStatus";
 export type { CustomerOrderStatusProps } from "./CustomerOrderStatus";
 
+export {
+  CustomerOrderSuccess,
+  OrderConfirmationView,
+  copyTextToClipboard,
+  isOrderConfirmationVerified,
+} from "./CustomerOrderSuccess";
+export type {
+  CustomerOrderSuccessProps,
+  OrderConfirmationViewProps,
+} from "./CustomerOrderSuccess";
+
 export { CustomerShopUpload } from "./CustomerShopUpload";
 export type { CustomerShopUploadProps } from "./CustomerShopUpload";
 
@@ -31,6 +42,9 @@ export { ForgotPasswordForm } from "./ForgotPasswordForm";
 export type { ForgotPasswordFormProps } from "./ForgotPasswordForm";
 
 export { HomeFlow } from "./HomeFlow";
+
+export { LocalDocumentPreview } from "./LocalDocumentPreview";
+export type { LocalDocumentPreviewProps } from "./LocalDocumentPreview";
 
 export { LoginForm } from "./LoginForm";
 export type { LoginFormProps } from "./LoginForm";
@@ -51,6 +65,8 @@ export type { OrderHistoryPanelProps } from "./OrderHistoryPanel";
 
 export { OrderTracker } from "./OrderTracker";
 export type { OrderTrackerProps } from "./OrderTracker";
+
+export { OrderTrackingLookup } from "./OrderTrackingLookup";
 
 export { OrdersDashboard } from "./OrdersDashboard";
 export type { OrdersDashboardProps } from "./OrdersDashboard";
@@ -73,7 +89,11 @@ export {
   validateCopiesInput,
   validateCustomPageRange,
 } from "./PrintOptions";
-export type { OptionAvailability, PrintOptionsProps } from "./PrintOptions";
+export type {
+  OptionAvailability,
+  PrintDocumentInput,
+  PrintOptionsProps,
+} from "./PrintOptions";
 
 export { PrinterList } from "./PrinterList";
 export type { PrinterListProps } from "./PrinterList";
@@ -81,8 +101,17 @@ export type { PrinterListProps } from "./PrinterList";
 export { QrCodeCard } from "./QrCodeCard";
 export type { QrCodeCardProps } from "./QrCodeCard";
 
+export { QrScannerModal } from "./QrScannerModal";
+export type { QrScannerModalProps } from "./QrScannerModal";
+
 export { RegisterForm } from "./RegisterForm";
 export type { RegisterFormProps } from "./RegisterForm";
+
+export { ShopCard } from "./ShopCard";
+export type { ShopCardProps } from "./ShopCard";
+
+export { ShopDirectory } from "./ShopDirectory";
+export type { ShopDirectoryProps } from "./ShopDirectory";
 
 export { ShopProfileCard } from "./ShopProfileCard";
 export type { ShopProfileCardProps } from "./ShopProfileCard";

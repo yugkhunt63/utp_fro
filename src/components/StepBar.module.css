@@ -54,6 +54,12 @@
   font-weight: 700;
 }
 
+.doneActive {
+  background-color: var(--color-success-bg);
+  color: var(--color-success-text);
+  font-weight: 700;
+}
+
 .chevron {
   color: var(--color-border-strong);
   flex-shrink: 0;

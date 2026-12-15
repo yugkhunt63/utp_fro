@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
+  buildOrderSubmissionPayload,
   clearPendingOnlineCheckout,
   createCustomerOrder,
   fetchOrderPaymentStatus,
@@ -13,13 +14,16 @@ import {
   fetchUploadPreview,
   getActiveOrderForShop,
   getPendingOnlineCheckout,
+  isOrderReadyForConfirmation,
   reconcileOrderAttempt,
   retryOrderPayment,
   saveActiveOrderForShop,
+  saveOrderConfirmationSnapshot,
   saveOrderPickupCode,
   savePendingOnlineCheckout,
   uploadShopDocument,
 } from "@/lib/customerApi";
+import { buildDefaultPrintDraft } from "@/lib/printSettings";
 import type {
   ConfirmedPrintCheckoutState,
   ConfirmedPrintSettings,
@@ -27,11 +31,14 @@ import type {
   CreateOrderPayload,
   CreateOrderResult,
   CreatedOrderInfo,
+  DocumentPrintDraft,
   EnabledPrinterCapability,
   FetchPrintQuoteResult,
   FetchPublicShopResult,
   FetchShopCapabilitiesResult,
   FetchUploadPreviewResult,
+  LocalSelectedDocument,
+  OrderConfirmationDocumentItem,
   OrderPaymentStatusResult,
   PaymentMethod,
   PrintQuoteRequest,
@@ -51,8 +58,9 @@ import { FilePreview } from "./FilePreview";
 import { FileUploader } from "./FileUploader";
 import { PaymentSelector } from "./PaymentSelector";
 import { PriceSummary } from "./PriceSummary";
-import { PrintOptions } from "./PrintOptions";
+import { PrintOptions, type PrintDocumentInput } from "./PrintOptions";
 import { StepBar } from "./StepBar";
+import { isDevUiPreviewAllowed } from "@/lib/shopkeeperApi";
 import styles from "./CustomerShopUpload.module.css";
 
 function createIdempotencyKey(): string {
@@ -122,6 +130,19 @@ export function CustomerShopUpload({
 
   const [confirmedUpload, setConfirmedUpload] =
     useState<ConfirmedUploadReference | null>(null);
+  const [confirmedUploads, setConfirmedUploads] = useState<
+    ConfirmedUploadReference[]
+  >([]);
+  const [selectedDocuments, setSelectedDocuments] = useState<
+    LocalSelectedDocument[]
+  >([]);
+  const [devLocalPreviewOpen, setDevLocalPreviewOpen] = useState(false);
+  const [devOfflineStep, setDevOfflineStep] = useState<
+    "upload" | "customize" | "pay"
+  >("upload");
+  const [printDraftsByDocId, setPrintDraftsByDocId] = useState<
+    Record<string, DocumentPrintDraft>
+  >({});
   const [customerName, setCustomerName] = useState<string | undefined>(
     undefined
   );
@@ -177,9 +198,73 @@ export function CustomerShopUpload({
       };
       saveActiveOrderForShop(stored);
       saveOrderPickupCode(order.orderCode, order.pickupCode);
+
+      const snapshotDocuments: OrderConfirmationDocumentItem[] =
+        checkoutHandoff?.documentItems && checkoutHandoff.documentItems.length > 0
+          ? checkoutHandoff.documentItems.map((doc) => ({
+              documentId: doc.documentId,
+              fileName: doc.fileName,
+              fileSize: doc.fileSize,
+              pageCount: doc.pageCount,
+              selectedPagesSummary:
+                doc.settings.pageSelectionMode === "custom" &&
+                doc.settings.customPageRange
+                  ? doc.settings.customPageRange
+                  : doc.pageCount
+                    ? `All pages (${doc.pageCount})`
+                    : "All pages",
+              paperSize: doc.settings.paperSize,
+              colorMode: doc.settings.colorMode,
+              sides: doc.settings.sides,
+              orientation: doc.settings.orientation,
+              copies: doc.settings.copies,
+              specialInstructions: doc.settings.specialInstructions,
+              formattedItemTotal: doc.quote?.formattedTotal,
+            }))
+          : checkoutHandoff
+            ? [
+                {
+                  documentId: checkoutHandoff.upload.uploadId,
+                  fileName: checkoutHandoff.upload.fileName,
+                  pageCount:
+                    checkoutHandoff.upload.pageCount ?? preview?.pageCount ?? null,
+                  selectedPagesSummary:
+                    checkoutHandoff.settings.pageSelectionMode === "custom" &&
+                    checkoutHandoff.settings.customPageRange
+                      ? checkoutHandoff.settings.customPageRange
+                      : "All pages",
+                  paperSize: checkoutHandoff.settings.paperSize,
+                  colorMode: checkoutHandoff.settings.colorMode,
+                  sides: checkoutHandoff.settings.sides,
+                  orientation: checkoutHandoff.settings.orientation,
+                  copies: checkoutHandoff.settings.copies,
+                  specialInstructions:
+                    checkoutHandoff.settings.specialInstructions,
+                  formattedItemTotal: checkoutHandoff.quote?.formattedTotal,
+                },
+              ]
+            : [];
+
+      saveOrderConfirmationSnapshot({
+        orderCode: order.orderCode,
+        shopSlug: targetSlug,
+        shopName: order.shopName ?? shop?.name,
+        shopAddress: order.shopAddress ?? shop?.address ?? null,
+        customerName: order.customerName ?? customerName ?? null,
+        documents: snapshotDocuments,
+        formattedTotal:
+          order.formattedTotal ?? checkoutHandoff?.quote?.formattedTotal,
+        totalAmount:
+          order.totalAmount ?? checkoutHandoff?.quote?.totalAmount,
+        currencyCode:
+          order.currencyCode ?? checkoutHandoff?.quote?.currencyCode,
+        paymentMethod: order.paymentMethod,
+        transactionReference: order.transactionReference ?? null,
+      });
+
       setActiveOrder(stored);
     },
-    [slug]
+    [checkoutHandoff, customerName, preview?.pageCount, shop?.address, shop?.name, slug]
   );
 
   const checkExistingOrderPaymentStatus = useCallback(
@@ -198,6 +283,9 @@ export function CustomerShopUpload({
 
           if (result.order.paymentStatus === "paid") {
             clearPendingOnlineCheckout(slug);
+            router.push(
+              `/order/success/${encodeURIComponent(result.order.orderCode)}`
+            );
           }
         } else {
           setPaymentError(result.message);
@@ -214,7 +302,7 @@ export function CustomerShopUpload({
         }
       }
     },
-    [onFetchPaymentStatus, persistOrderHandoff, slug]
+    [onFetchPaymentStatus, persistOrderHandoff, router, slug]
   );
 
   const loadShopDetails = useCallback(async () => {
@@ -320,6 +408,11 @@ export function CustomerShopUpload({
   useEffect(() => {
     mountedRef.current = true;
     setConfirmedUpload(null);
+    setConfirmedUploads([]);
+    setSelectedDocuments([]);
+    setPrintDraftsByDocId({});
+    setDevLocalPreviewOpen(false);
+    setDevOfflineStep("upload");
     setCustomerName(undefined);
     setPreview(null);
     setPreviewError(null);
@@ -370,7 +463,7 @@ export function CustomerShopUpload({
   const handleUpload = (payload: {
     file: File;
     customerName?: string;
-    onProgress: (progress: UploadProgressState) => void;
+    onProgress?: (progress: UploadProgressState) => void;
   }): Promise<UploadDocumentResult> => {
     return onUploadDocument({
       shopSlug: shop?.slug ?? slug,
@@ -382,6 +475,9 @@ export function CustomerShopUpload({
 
   const handleResetUpload = () => {
     setConfirmedUpload(null);
+    setConfirmedUploads([]);
+    setSelectedDocuments([]);
+    setPrintDraftsByDocId({});
     setCustomerName(undefined);
     setPreview(null);
     setPreviewError(null);
@@ -404,7 +500,13 @@ export function CustomerShopUpload({
 
     if (order.paymentMethod === "cash") {
       clearPendingOnlineCheckout(slug);
-      router.push(`/order/${encodeURIComponent(order.orderCode)}`);
+      router.push(`/order/success/${encodeURIComponent(order.orderCode)}`);
+      return;
+    }
+
+    if (order.paymentMethod === "online" && order.paymentStatus === "paid") {
+      clearPendingOnlineCheckout(slug);
+      router.push(`/order/success/${encodeURIComponent(order.orderCode)}`);
       return;
     }
 
@@ -461,6 +563,12 @@ export function CustomerShopUpload({
   const handleConfirmOrder = async () => {
     if (
       !checkoutHandoff ||
+      !checkoutHandoff.quote ||
+      !isOrderReadyForConfirmation({
+        shopName: shop?.name,
+        handoff: checkoutHandoff,
+        paymentMethod,
+      }) ||
       !paymentMethod ||
       submitInFlightRef.current ||
       isSubmittingOrder ||
@@ -481,17 +589,14 @@ export function CustomerShopUpload({
     }
 
     try {
-      const result = await onCreateOrder({
-        shopSlug: checkoutHandoff.shopSlug,
-        uploadId: checkoutHandoff.upload.uploadId,
-        customerName: checkoutHandoff.customerName,
-        settings: checkoutHandoff.settings,
-        quoteReference: checkoutHandoff.quote.quoteReference,
-        expectedTotalAmount: checkoutHandoff.quote.totalAmount,
-        currencyCode: checkoutHandoff.quote.currencyCode,
+      const payload = buildOrderSubmissionPayload({
+        handoff: checkoutHandoff,
+        quote: checkoutHandoff.quote,
         paymentMethod,
         idempotencyKey: activeKey,
       });
+
+      const result = await onCreateOrder(payload);
 
       if (!mountedRef.current) return;
 
@@ -567,6 +672,9 @@ export function CustomerShopUpload({
         persistOrderHandoff(result.order);
         setPendingOrder(result.order);
         clearPendingOnlineCheckout(slug);
+        router.push(
+          `/order/success/${encodeURIComponent(result.order.orderCode)}`
+        );
       } else {
         setPaymentError(result.message);
       }
@@ -585,6 +693,39 @@ export function CustomerShopUpload({
   const effectivePageCount =
     preview?.pageCount ?? confirmedUpload?.pageCount ?? null;
   const activeShopSlug = shop?.slug ?? confirmedUpload?.shopSlug ?? slug;
+
+  const offlinePrintDocuments = useMemo<PrintDocumentInput[]>(
+    () =>
+      selectedDocuments.map((doc) => ({
+        documentId: doc.id,
+        upload: {
+          uploadId: doc.id,
+          shopSlug: slug,
+          fileName: doc.name,
+          pageCount: doc.pageCount ?? undefined,
+        },
+        localDocument: doc,
+        pageCount: doc.pageCount,
+      })),
+    [selectedDocuments, slug]
+  );
+
+  const onlinePrintDocuments = useMemo<PrintDocumentInput[] | undefined>(() => {
+    if (!confirmedUpload || selectedDocuments.length === 0) return undefined;
+    return selectedDocuments.map((doc, idx): PrintDocumentInput => {
+      const matchedUpload =
+        doc.uploadedReference ?? confirmedUploads[idx] ?? confirmedUpload;
+      return {
+        documentId: doc.id,
+        upload: matchedUpload,
+        localDocument: doc,
+        pageCount:
+          doc.pageCount ??
+          matchedUpload.pageCount ??
+          (idx === 0 ? effectivePageCount : null),
+      };
+    });
+  }, [confirmedUpload, confirmedUploads, effectivePageCount, selectedDocuments]);
 
   return (
     <>
@@ -628,17 +769,193 @@ export function CustomerShopUpload({
                   {shopError.message}
                 </p>
                 {shopError.kind === "unavailable" && (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => void loadShopDetails()}
-                  >
-                    Retry
-                  </Button>
+                  <div className={styles.unavailableActions}>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => void loadShopDetails()}
+                    >
+                      Retry
+                    </Button>
+                    {isDevUiPreviewAllowed() && !devLocalPreviewOpen && (
+                      <Button
+                        type="button"
+                        variant="primary"
+                        onClick={() => setDevLocalPreviewOpen(true)}
+                      >
+                        Test local document upload UI (Dev Only)
+                      </Button>
+                    )}
+                  </div>
                 )}
               </div>
             </Card>
           )}
+
+          {!isLoadingShop &&
+            shopError?.kind === "unavailable" &&
+            isDevUiPreviewAllowed() &&
+            devLocalPreviewOpen && (
+              <>
+                <StepBar currentStep={devOfflineStep} />
+                {devOfflineStep === "upload" ? (
+                  <Card as="section" aria-label="Local document selection">
+                    <FileUploader
+                      shopLoaded={false}
+                      allowLocalInspectionWhenOffline
+                      shopSlug={slug}
+                      initialDocuments={selectedDocuments}
+                      initialCustomerName={customerName ?? ""}
+                      onDocumentsChange={setSelectedDocuments}
+                      onResetUpload={() => {
+                        setSelectedDocuments([]);
+                        setPrintDraftsByDocId({});
+                      }}
+                    />
+                    {selectedDocuments.some((d) => !d.validationError) &&
+                      !selectedDocuments.some((d) =>
+                        Boolean(d.validationError)
+                      ) && (
+                        <div style={{ marginTop: "0.75rem" }}>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            fullWidth
+                            onClick={() => setDevOfflineStep("customize")}
+                          >
+                            Inspect Print Settings UI with Selected Files (Dev Only)
+                          </Button>
+                        </div>
+                      )}
+                  </Card>
+                ) : devOfflineStep === "customize" ? (
+                  <>
+                    <PrintOptions
+                      shopSlug={slug}
+                      shopName={undefined}
+                      upload={{
+                        uploadId: selectedDocuments[0]?.id ?? "",
+                        shopSlug: slug,
+                        fileName: selectedDocuments[0]?.name ?? "Document",
+                      }}
+                      pageCount={selectedDocuments[0]?.pageCount ?? null}
+                      documents={offlinePrintDocuments}
+                      initialDraftsByDocId={printDraftsByDocId}
+                      capabilitiesLoading={false}
+                      capabilitiesError={shopError.message}
+                      allowOfflineInspection
+                      printers={[]}
+                      onRetryCapabilities={() => void loadShopDetails()}
+                      onRequestQuote={onRequestQuote}
+                      onDraftsChange={setPrintDraftsByDocId}
+                      onBackToUpload={(latestDrafts) => {
+                        setPrintDraftsByDocId(latestDrafts);
+                        setDevOfflineStep("upload");
+                      }}
+                      onContinueToPayment={() => {}}
+                    />
+                    <Card as="section" aria-label="Developer confirmation preview">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        fullWidth
+                        onClick={() => setDevOfflineStep("pay")}
+                      >
+                        Inspect Order Confirmation UI (Dev Only)
+                      </Button>
+                    </Card>
+                  </>
+                ) : (
+                  <>
+                    <PriceSummary
+                      shopName={undefined}
+                      customerName={customerName}
+                      upload={{
+                        uploadId: selectedDocuments[0]?.id ?? "",
+                        shopSlug: slug,
+                        fileName: selectedDocuments[0]?.name ?? "Document",
+                      }}
+                      pageCount={selectedDocuments[0]?.pageCount ?? null}
+                      settings={(() => {
+                        const first = selectedDocuments[0];
+                        const d =
+                          (first ? printDraftsByDocId[first.id] : undefined) ??
+                          buildDefaultPrintDraft([]);
+                        return {
+                          paperSize: d.paperSize || "—",
+                          colorMode: d.colorMode,
+                          sides: d.sides,
+                          orientation: d.orientation,
+                          pageSelectionMode: d.pageSelectionMode,
+                          customPageRange:
+                            d.pageSelectionMode === "custom"
+                              ? d.customPageRange
+                              : undefined,
+                          copies: Number(d.copiesInput) || 1,
+                          specialInstructions: d.specialInstructions.trim() || undefined,
+                        };
+                      })()}
+                      quote={null}
+                      documentItems={selectedDocuments.map((doc) => {
+                        const d =
+                          printDraftsByDocId[doc.id] ?? buildDefaultPrintDraft([]);
+                        return {
+                          documentId: doc.id,
+                          uploadId: doc.id,
+                          fileName: doc.name,
+                          fileSize: doc.size,
+                          pageCount: doc.pageCount,
+                          settings: {
+                            paperSize: d.paperSize || "—",
+                            colorMode: d.colorMode,
+                            sides: d.sides,
+                            orientation: d.orientation,
+                            pageSelectionMode: d.pageSelectionMode,
+                            customPageRange:
+                              d.pageSelectionMode === "custom"
+                                ? d.customPageRange
+                                : undefined,
+                            copies: Number(d.copiesInput) || 1,
+                            specialInstructions:
+                              d.specialInstructions.trim() || undefined,
+                          },
+                          quote: null,
+                        };
+                      })}
+                      onEditDocuments={() => setDevOfflineStep("upload")}
+                      onEditPrintOptions={() => setDevOfflineStep("customize")}
+                    />
+                    <PaymentSelector
+                      selectedMethod={paymentMethod}
+                      totalDisplay="Unavailable"
+                      quoteValid={false}
+                      unavailableReason="Real shop details, live pricing, and order submission are unavailable until the backend connects. Confirm Print Order stays disabled."
+                      isSubmitting={false}
+                      isReconciling={false}
+                      pendingOrder={null}
+                      pendingUnconfirmed={false}
+                      quoteNotice={null}
+                      errorMessage={null}
+                      onBackToPrintSettings={() => setDevOfflineStep("customize")}
+                      onSelectMethod={(method) => setPaymentMethod(method)}
+                      onConfirmOrder={() => {}}
+                      onCheckPaymentStatus={() => {}}
+                      onRetryPayment={() => {}}
+                    />
+                    <Card as="section" aria-label="Developer token preview">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        fullWidth
+                        onClick={() => router.push("/order/success?devPreview=1")}
+                      >
+                        Inspect Token &amp; Order Success UI (Dev Only)
+                      </Button>
+                    </Card>
+                  </>
+                )}
+              </>
+            )}
 
           {!isLoadingShop && shop && (
             <>
@@ -680,30 +997,56 @@ export function CustomerShopUpload({
                 <Card as="section" aria-label="Upload file">
                   <FileUploader
                     shopLoaded={true}
+                    shopSlug={activeShopSlug}
+                    initialDocuments={selectedDocuments}
+                    initialCustomerName={customerName ?? ""}
                     confirmedUpload={confirmedUpload}
+                    onDocumentsChange={setSelectedDocuments}
                     onUpload={handleUpload}
                     onUploadConfirmed={(upload, enteredName) => {
                       setCheckoutHandoff(null);
                       setLastPrintSettings(null);
                       setCustomerName(enteredName);
                       setConfirmedUpload(upload);
+                      setConfirmedUploads([upload]);
+                    }}
+                    onContinueToPrintSettings={({
+                      uploads,
+                      documents,
+                      customerName: enteredName,
+                    }) => {
+                      setCheckoutHandoff(null);
+                      setLastPrintSettings(null);
+                      setSelectedDocuments(documents);
+                      setConfirmedUploads(uploads);
+                      setCustomerName(enteredName);
+                      if (uploads[0]) {
+                        setConfirmedUpload(uploads[0]);
+                      }
                     }}
                     onResetUpload={handleResetUpload}
                   />
                 </Card>
               ) : !checkoutHandoff ? (
                 <>
-                  <Card as="section" aria-label="Selected file">
+                  <Card as="section" aria-label="Selected documents">
                     <div className={styles.uploadedFileBar}>
-                      <p className={styles.uploadedFileName}>
-                        File: {confirmedUpload.fileName}
-                      </p>
+                      <div>
+                        <p className={styles.uploadedFileName}>
+                          {selectedDocuments.length > 1
+                            ? `${selectedDocuments.length} documents uploaded (${selectedDocuments.map((d) => d.name).join(", ")})`
+                            : `File: ${confirmedUpload.fileName}`}
+                        </p>
+                      </div>
                       <Button
                         type="button"
                         variant="secondary"
-                        onClick={handleResetUpload}
+                        onClick={() => {
+                          setConfirmedUpload(null);
+                          setCheckoutHandoff(null);
+                        }}
                       >
-                        Change file
+                        Manage files
                       </Button>
                     </div>
                   </Card>
@@ -724,9 +1067,12 @@ export function CustomerShopUpload({
 
                   <PrintOptions
                     shopSlug={activeShopSlug}
+                    shopName={shop.name}
                     upload={confirmedUpload}
                     pageCount={effectivePageCount}
+                    documents={onlinePrintDocuments}
                     initialSettings={lastPrintSettings}
+                    initialDraftsByDocId={printDraftsByDocId}
                     capabilitiesLoading={capabilitiesLoading}
                     capabilitiesError={capabilitiesError}
                     printers={printers}
@@ -734,6 +1080,12 @@ export function CustomerShopUpload({
                       void fetchCapabilitiesForShop(activeShopSlug)
                     }
                     onRequestQuote={onRequestQuote}
+                    onDraftsChange={setPrintDraftsByDocId}
+                    onBackToUpload={(latestDrafts) => {
+                      setPrintDraftsByDocId(latestDrafts);
+                      setConfirmedUpload(null);
+                      setCheckoutHandoff(null);
+                    }}
                     onContinueToPayment={(handoff) => {
                       setLastPrintSettings(handoff.settings);
                       setCheckoutHandoff({ ...handoff, customerName });
@@ -748,15 +1100,24 @@ export function CustomerShopUpload({
                 <>
                   <PriceSummary
                     shopName={shop.name}
+                    shopAddress={shop.address}
+                    customerName={checkoutHandoff.customerName}
                     upload={checkoutHandoff.upload}
                     pageCount={effectivePageCount}
                     settings={checkoutHandoff.settings}
                     quote={checkoutHandoff.quote}
+                    documentItems={checkoutHandoff.documentItems}
                     editDisabled={
                       isSubmittingOrder ||
                       isReconcilingOrder ||
                       Boolean(pendingOrder)
                     }
+                    onEditDocuments={() => {
+                      setCheckoutHandoff(null);
+                      setConfirmedUpload(null);
+                      setQuoteNotice(null);
+                      setPaymentError(null);
+                    }}
                     onEditPrintOptions={() => {
                       setCheckoutHandoff(null);
                       setQuoteNotice(null);
@@ -766,14 +1127,28 @@ export function CustomerShopUpload({
 
                   <PaymentSelector
                     selectedMethod={paymentMethod}
-                    totalDisplay={checkoutHandoff.quote.formattedTotal}
-                    quoteValid={true}
+                    totalDisplay={
+                      checkoutHandoff.quote?.formattedTotal ?? "Unavailable"
+                    }
+                    quoteValid={Boolean(
+                      checkoutHandoff.quote && shop.name.trim()
+                    )}
+                    unavailableReason={
+                      !checkoutHandoff.quote
+                        ? "Live shop pricing quote is unavailable. Please go back and retry pricing."
+                        : null
+                    }
                     isSubmitting={isSubmittingOrder}
                     isReconciling={isReconcilingOrder}
                     pendingOrder={pendingOrder}
                     pendingUnconfirmed={pendingUnconfirmed}
                     quoteNotice={quoteNotice}
                     errorMessage={paymentError}
+                    onBackToPrintSettings={() => {
+                      setCheckoutHandoff(null);
+                      setQuoteNotice(null);
+                      setPaymentError(null);
+                    }}
                     onSelectMethod={(method) => {
                       setPaymentMethod(method);
                       setPaymentError(null);

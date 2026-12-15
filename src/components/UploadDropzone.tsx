@@ -1,8 +1,9 @@
 "use client";
 
-import { useId, useRef } from "react";
-import type { ChangeEvent } from "react";
-import { FileText, RefreshCw, UploadCloud } from "lucide-react";
+import { useId, useRef, useState } from "react";
+import type { ChangeEvent, DragEvent } from "react";
+import { FileText, FolderOpen, RefreshCw, UploadCloud } from "lucide-react";
+import { CUSTOMER_DOCUMENT_ACCEPT } from "@/lib/customerApi";
 import { Button } from "./Button";
 import styles from "./UploadDropzone.module.css";
 
@@ -18,25 +19,79 @@ export function formatFileSize(bytes: number): string {
 export interface UploadDropzoneProps {
   label?: string;
   accept?: string;
-  selectedFile: { name: string; size: number } | null;
+  multiple?: boolean;
+  hasSelectedFiles?: boolean;
+  selectedFile?: { name: string; size: number } | null;
   disabled?: boolean;
-  onFileSelected: (file: File) => void;
+  onFileSelected?: (file: File) => void;
+  onFilesSelected?: (files: File[]) => void;
 }
 
 export function UploadDropzone({
-  label = "Choose document or image",
-  accept = ".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/*",
-  selectedFile,
+  label = "Upload documents",
+  accept = CUSTOMER_DOCUMENT_ACCEPT,
+  multiple = false,
+  hasSelectedFiles = false,
+  selectedFile = null,
   disabled = false,
   onFileSelected,
+  onFilesSelected,
 }: UploadDropzoneProps) {
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  const [isDragging, setIsDragging] = useState(false);
+
+  const emitFiles = (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    const files = Array.from(fileList);
+    if (onFilesSelected) {
+      onFilesSelected(files);
+    } else if (onFileSelected && files[0]) {
+      onFileSelected(files[0]);
+    }
+  };
 
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (file) {
-      onFileSelected(file);
+    emitFiles(event.target.files);
+    event.target.value = "";
+  };
+
+  const handleDragEnter = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!disabled) {
+      setIsDragging(true);
+    }
+  };
+
+  const handleDragOver = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!disabled && !isDragging) {
+      setIsDragging(true);
+    }
+  };
+
+  const handleDragLeave = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) {
+      return;
+    }
+    setIsDragging(false);
+  };
+
+  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setIsDragging(false);
+    if (disabled) return;
+    emitFiles(event.dataTransfer.files);
+  };
+
+  const openPicker = () => {
+    if (!disabled) {
+      inputRef.current?.click();
     }
   };
 
@@ -51,12 +106,13 @@ export function UploadDropzone({
         id={inputId}
         type="file"
         accept={accept}
+        multiple={multiple}
         hidden
         disabled={disabled}
         onChange={handleChange}
       />
 
-      {selectedFile ? (
+      {!multiple && selectedFile ? (
         <div className={styles.fileCard}>
           <div className={styles.fileMeta}>
             <span className={styles.fileIcon} aria-hidden="true">
@@ -73,27 +129,49 @@ export function UploadDropzone({
             type="button"
             variant="secondary"
             disabled={disabled}
-            onClick={() => inputRef.current?.click()}
+            onClick={openPicker}
           >
             <RefreshCw size={16} aria-hidden="true" />
             <span>Change file</span>
           </Button>
         </div>
       ) : (
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => inputRef.current?.click()}
-          className={styles.dropzone}
+        <div
+          onDragEnter={handleDragEnter}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+          className={[
+            styles.dropzone,
+            isDragging ? styles.dropzoneDragging : "",
+            disabled ? styles.dropzoneDisabled : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
         >
           <span className={styles.iconCircle} aria-hidden="true">
             <UploadCloud size={26} />
           </span>
-          <p className={styles.promptTitle}>Tap to select your file</p>
-          <p className={styles.promptHint}>
-            PDF, Word (.doc, .docx), or image
+          <p className={styles.promptTitle}>
+            {isDragging
+              ? "Drop your documents here"
+              : hasSelectedFiles
+                ? "Drag and drop more documents here"
+                : "Drag and drop your documents here"}
           </p>
-        </button>
+          <p className={styles.promptHint}>
+            Supports multiple PDF, JPG, or PNG files
+          </p>
+          <Button
+            type="button"
+            variant={hasSelectedFiles ? "secondary" : "primary"}
+            disabled={disabled}
+            onClick={openPicker}
+          >
+            <FolderOpen size={17} aria-hidden="true" />
+            <span>{hasSelectedFiles ? "Add More Files" : "Browse Files"}</span>
+          </Button>
+        </div>
       )}
     </div>
   );

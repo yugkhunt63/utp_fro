@@ -8,7 +8,7 @@
 .label {
   font-size: 0.9375rem;
   font-weight: 700;
-  color: var(--color-text-primary);
+  color: var(--color-ink);
 }
 
 .dropzone {
@@ -18,22 +18,22 @@
   justify-content: center;
   gap: var(--space-3);
   width: 100%;
-  min-height: 11.5rem;
+  min-height: 12rem;
   padding: var(--space-6) var(--space-4);
   border: 2px dashed var(--color-border-strong);
   border-radius: var(--radius-lg);
   background-color: var(--color-bg-surface);
   text-align: center;
-  cursor: pointer;
   transition: border-color 150ms ease, background-color 150ms ease;
 }
 
-.dropzone:hover:not(:disabled) {
+.dropzone:hover:not(.dropzoneDisabled),
+.dropzoneDragging {
   border-color: var(--color-primary);
   background-color: var(--color-info-bg);
 }
 
-.dropzone:disabled {
+.dropzoneDisabled {
   opacity: 0.6;
   cursor: not-allowed;
 }
@@ -53,7 +53,7 @@
   margin: 0;
   font-size: 1rem;
   font-weight: 700;
-  color: var(--color-text-primary);
+  color: var(--color-ink);
 }
 
 .promptHint {
@@ -102,15 +102,15 @@
 
 .fileName {
   margin: 0;
-  font-size: 1rem;
+  font-size: 0.9375rem;
   font-weight: 700;
-  color: var(--color-text-primary);
+  color: var(--color-ink);
   word-break: break-word;
 }
 
 .fileSize {
-  margin: 0;
-  font-size: 0.875rem;
+  margin: 2px 0 0;
+  font-size: 0.8125rem;
   font-weight: 600;
   color: var(--color-text-secondary);
   font-variant-numeric: tabular-nums;

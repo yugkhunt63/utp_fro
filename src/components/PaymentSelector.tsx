@@ -3,6 +3,7 @@
 import Link from "next/link";
 import {
   AlertCircle,
+  ArrowLeft,
   Banknote,
   CheckCircle2,
   Clock,
@@ -16,16 +17,28 @@ import { StatusBadge } from "./StatusBadge";
 import { StickyCheckoutBar } from "./StickyCheckoutBar";
 import styles from "./PaymentSelector.module.css";
 
+export function getPaymentPrimaryActionLabel(
+  selectedMethod: PaymentMethod | null,
+  isSubmitting: boolean
+): string {
+  if (selectedMethod === "online") {
+    return isSubmitting ? "Proceeding…" : "Proceed to Payment";
+  }
+  return isSubmitting ? "Confirming…" : "Confirm Print Order";
+}
+
 export interface PaymentSelectorProps {
   selectedMethod: PaymentMethod | null;
   totalDisplay?: string;
   quoteValid: boolean;
+  unavailableReason?: string | null;
   isSubmitting: boolean;
   isReconciling: boolean;
   pendingOrder: CreatedOrderInfo | null;
   pendingUnconfirmed: boolean;
   quoteNotice: string | null;
   errorMessage: string | null;
+  onBackToPrintSettings?: () => void;
   onSelectMethod: (method: PaymentMethod) => void;
   onConfirmOrder: () => void;
   onCheckPaymentStatus: () => void;
@@ -36,12 +49,14 @@ export function PaymentSelector({
   selectedMethod,
   totalDisplay = "—",
   quoteValid,
+  unavailableReason,
   isSubmitting,
   isReconciling,
   pendingOrder,
   pendingUnconfirmed,
   quoteNotice,
   errorMessage,
+  onBackToPrintSettings,
   onSelectMethod,
   onConfirmOrder,
   onCheckPaymentStatus,
@@ -59,7 +74,7 @@ export function PaymentSelector({
     <div className={styles.wrapper}>
       <Card as="section" aria-labelledby="payment-selector-heading">
         <h2 id="payment-selector-heading" className={styles.title}>
-          Payment method
+          Payment &amp; order confirmation
         </h2>
 
         {pendingOrder ? (
@@ -147,7 +162,7 @@ export function PaymentSelector({
               disabled={isBusy || pendingUnconfirmed}
             >
               <legend className={styles.legend}>
-                Choose how you would like to pay
+                Choose a supported payment method
               </legend>
 
               <label
@@ -174,7 +189,7 @@ export function PaymentSelector({
                 <span className={styles.optionText}>
                   <span className={styles.optionTitle}>Online payment</span>
                   <span className={styles.optionHint}>
-                    Pay securely via checkout before printing begins.
+                    Pay online via secure checkout before printing starts.
                   </span>
                 </span>
               </label>
@@ -201,13 +216,19 @@ export function PaymentSelector({
                   aria-hidden="true"
                 />
                 <span className={styles.optionText}>
-                  <span className={styles.optionTitle}>Cash at pickup</span>
+                  <span className={styles.optionTitle}>Pay at Shop</span>
                   <span className={styles.optionHint}>
-                    Pay in cash when collecting your prints at the counter.
+                    Pay using Cash or UPI when collecting your prints.
                   </span>
                 </span>
               </label>
             </fieldset>
+
+            {unavailableReason && (
+              <div role="status" className={styles.alertWarning}>
+                {unavailableReason}
+              </div>
+            )}
 
             {quoteNotice && (
               <div role="alert" className={styles.alertWarning}>
@@ -230,7 +251,18 @@ export function PaymentSelector({
 
             {errorMessage && (
               <div role="alert" className={styles.alertError}>
-                {errorMessage}
+                <p className={styles.errorText}>{errorMessage}</p>
+                {quoteValid && selectedMethod && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={isBusy}
+                    onClick={onConfirmOrder}
+                  >
+                    <RotateCcw size={15} aria-hidden="true" />
+                    <span>Retry submission</span>
+                  </Button>
+                )}
               </div>
             )}
 
@@ -248,6 +280,20 @@ export function PaymentSelector({
                   : "Check order status"}
               </Button>
             )}
+
+            {onBackToPrintSettings && (
+              <div className={styles.backRow}>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={isBusy}
+                  onClick={onBackToPrintSettings}
+                >
+                  <ArrowLeft size={16} aria-hidden="true" />
+                  <span>Back to Print Settings</span>
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </Card>
@@ -255,9 +301,12 @@ export function PaymentSelector({
       {!pendingOrder && !pendingUnconfirmed && (
         <div className={styles.stickyWrap}>
           <StickyCheckoutBar
-            priceLabel="Total"
+            priceLabel="Total payable"
             priceDisplay={totalDisplay}
-            actionLabel={isSubmitting ? "Confirming…" : "Confirm order"}
+            actionLabel={getPaymentPrimaryActionLabel(
+              selectedMethod,
+              isSubmitting
+            )}
             disabled={!canConfirm}
             loading={isSubmitting}
             onAction={onConfirmOrder}
