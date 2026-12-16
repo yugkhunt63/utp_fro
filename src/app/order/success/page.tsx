@@ -1,24 +1,25 @@
-import { Suspense } from "react";
-import type { Metadata } from "next";
-import { CustomerOrderSuccess } from "@/components";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = {
-  title: "Order Confirmed — UTP",
-  description:
-    "View your UTP counter token number, order tracking code, and print receipt details.",
-};
+function toQueryString(
+  resolved: Record<string, string | string[] | undefined>
+): string {
+  const qs = new URLSearchParams();
+  for (const [key, value] of Object.entries(resolved)) {
+    if (typeof value === "string") {
+      qs.set(key, value);
+    } else if (Array.isArray(value)) {
+      value.forEach((v) => qs.append(key, v));
+    }
+  }
+  const str = qs.toString();
+  return str ? `?${str}` : "";
+}
 
-export default async function OrderSuccessMissingCodePage({
+export default async function LegacyOrderSuccessRedirectPage({
   searchParams,
 }: {
-  searchParams: Promise<{ code?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const resolved = await searchParams;
-  const code = typeof resolved.code === "string" ? resolved.code : "";
-
-  return (
-    <Suspense fallback={null}>
-      <CustomerOrderSuccess orderCode={code} />
-    </Suspense>
-  );
+  redirect(`/customer/order/success${toQueryString(resolved)}`);
 }

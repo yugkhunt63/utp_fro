@@ -15,6 +15,8 @@ export type { CardProps } from "./Card";
 
 export { CmykStrip } from "./CmykStrip";
 
+export { CustomerHome } from "./CustomerHome";
+
 export { CustomerOrderStatus } from "./CustomerOrderStatus";
 export type { CustomerOrderStatusProps } from "./CustomerOrderStatus";
 
@@ -29,8 +31,29 @@ export type {
   OrderConfirmationViewProps,
 } from "./CustomerOrderSuccess";
 
+export { CustomerPortalShell } from "./CustomerPortalShell";
+export type { CustomerPortalShellProps } from "./CustomerPortalShell";
+
+export { PortalContext, usePortalContext } from "./PortalContext";
+export type { ActivePortal, PortalContextValue } from "./PortalContext";
+
+export { ShopkeeperPortalShell } from "./ShopkeeperPortalShell";
+export type { ShopkeeperPortalShellProps } from "./ShopkeeperPortalShell";
+
 export { CustomerShopUpload } from "./CustomerShopUpload";
 export type { CustomerShopUploadProps } from "./CustomerShopUpload";
+
+export { DashboardCharts } from "./DashboardCharts";
+export type { DashboardChartsProps } from "./DashboardCharts";
+
+export { DashboardOverview } from "./DashboardOverview";
+export type { DashboardOverviewProps } from "./DashboardOverview";
+
+export { DashboardQueuePreview } from "./DashboardQueuePreview";
+export type { DashboardQueuePreviewProps } from "./DashboardQueuePreview";
+
+export { DashboardStatCard } from "./DashboardStatCard";
+export type { DashboardStatCardProps } from "./DashboardStatCard";
 
 export { FilePreview } from "./FilePreview";
 export type { FilePreviewProps } from "./FilePreview";

@@ -41,6 +41,7 @@ export type PrintColorMode = "color" | "bw";
 
 export type OrderLifecycleStatus =
   | "queued"
+  | "accepted"
   | "printing"
   | "printed"
   | "failed"
@@ -76,6 +77,9 @@ export interface ShopOrder {
   copies?: number | null;
   selectedPages: string;
   formattedTotal?: string | null;
+  totalAmount?: number | null;
+  paymentMethod?: "online" | "cash" | "upi" | null;
+  paymentMethodLabel?: string | null;
   orderStatus: OrderLifecycleStatus;
   orderStatusLabel: string;
   paymentStatus: OrderPaymentStatus;
@@ -534,10 +538,64 @@ export type FetchCustomerOrderResult =
 export type DashboardSectionId =
   | "overview"
   | "queue"
+  | "payments"
   | "history"
   | "qr"
   | "pricing"
+  | "printers"
   | "profile";
+
+export interface DashboardOverviewMetrics {
+  todaysOrders: number;
+  pendingOrders: number;
+  printingOrders: number;
+  readyForCollection: number;
+  completedOrders: number;
+  todaysRevenueFormatted: string;
+  unpaidAmountFormatted: string;
+}
+
+export interface WeeklyOrderPoint {
+  day: string;
+  orders: number;
+  completed: number;
+}
+
+export interface RevenueOverviewPoint {
+  day: string;
+  paid: number;
+  unpaid: number;
+}
+
+export interface DashboardNotificationItem {
+  id: string;
+  title: string;
+  message: string;
+  timeLabel: string;
+  tone: StatusBadgeVariant;
+  unread?: boolean;
+}
+
+export interface ShopAvailabilityState {
+  isAvailable: boolean;
+  label: string;
+  detail?: string;
+}
+
+export interface DashboardOverviewData {
+  metrics: DashboardOverviewMetrics;
+  weeklyOrders: WeeklyOrderPoint[];
+  revenueSeries: RevenueOverviewPoint[];
+  notifications: DashboardNotificationItem[];
+  availability: ShopAvailabilityState;
+  currencyCode?: string;
+  currencySymbol?: string;
+}
+
+export type FetchDashboardOverviewResult =
+  | { status: "success"; data: DashboardOverviewData }
+  | { status: "unauthorized" }
+  | { status: "unavailable"; message: string };
 
 export interface ShopProfileData {
   shopName: string;

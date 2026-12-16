@@ -123,13 +123,18 @@ export function OrderDetailDrawer({
 
   if (!order) {
     return (
-      <Card as="section" aria-label="Order details">
+      <Card
+        as="section"
+        aria-label="Order details"
+        className={styles.emptyCard}
+      >
         <div className={styles.emptyState}>
-          <FileText size={24} className={styles.emptyIcon} aria-hidden="true" />
-          <h2 className={styles.title}>Order details &amp; preview</h2>
-          <p className={styles.mutedText}>
-            Select any order from the live queue or order history to inspect its
-            print settings, document preview, and status controls.
+          <div className={styles.emptyHeader}>
+            <FileText size={18} className={styles.emptyIcon} aria-hidden="true" />
+            <h2 className={styles.emptyTitle}>Order details &amp; preview</h2>
+          </div>
+          <p className={styles.emptyText}>
+            Select an order to view its details and preview.
           </p>
         </div>
       </Card>

@@ -153,9 +153,9 @@ export function RegisterForm({
 
       if (result.status === "success") {
         if (result.requiresLogin) {
-          router.push("/admin/login?next=/admin/settings");
+          router.push("/shopkeeper/login?next=/shopkeeper/settings");
         } else {
-          router.push("/admin/settings");
+          router.push("/shopkeeper/settings");
         }
         return;
       }
@@ -202,11 +202,11 @@ export function RegisterForm({
 
         <div className={styles.sheet}>
           <nav aria-label="Shopkeeper account mode" className={styles.authTabs}>
-            <Link href="/admin/login" className={styles.authTab}>
+            <Link href="/shopkeeper/login" className={styles.authTab}>
               Log in
             </Link>
             <Link
-              href="/admin/register"
+              href="/shopkeeper/register"
               aria-current="page"
               className={`${styles.authTab} ${styles.authTabActive}`}
             >
@@ -360,7 +360,7 @@ export function RegisterForm({
                 />
                 <span>{formError.message}</span>
                 {formError.showLoginLink && (
-                  <Link href="/admin/login" className={styles.formErrorLink}>
+                  <Link href="/shopkeeper/login" className={styles.formErrorLink}>
                     Log in
                   </Link>
                 )}
@@ -382,12 +382,9 @@ export function RegisterForm({
           <div className={styles.footer}>
             <p className={styles.authPrompt}>
               <span>Already registered?</span>
-              <Link href="/admin/login" className={styles.authLink}>
+              <Link href="/shopkeeper/login" className={styles.authLink}>
                 Log in
               </Link>
-            </p>
-            <p className={styles.customerNote}>
-              Customers can use UTP without an account.
             </p>
           </div>
         </div>

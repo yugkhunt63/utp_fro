@@ -4,16 +4,19 @@ import styles from "./AdminNav.module.css";
 
 export interface AdminNavProps {
   shopName?: string;
-  currentPath: "/admin/dashboard" | "/admin/orders" | "/admin/settings";
+  currentPath:
+    | "/shopkeeper/dashboard"
+    | "/shopkeeper/orders"
+    | "/shopkeeper/settings";
 }
 
 const NAV_ITEMS: Array<{
-  href: "/admin/dashboard" | "/admin/orders" | "/admin/settings";
+  href: "/shopkeeper/dashboard" | "/shopkeeper/orders" | "/shopkeeper/settings";
   label: string;
 }> = [
-  { href: "/admin/dashboard", label: "Dashboard" },
-  { href: "/admin/orders", label: "Orders" },
-  { href: "/admin/settings", label: "Settings" },
+  { href: "/shopkeeper/dashboard", label: "Dashboard" },
+  { href: "/shopkeeper/orders", label: "Orders" },
+  { href: "/shopkeeper/settings", label: "Settings" },
 ];
 
 export function AdminNav({ shopName, currentPath }: AdminNavProps) {

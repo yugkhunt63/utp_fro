@@ -16,6 +16,7 @@ export {
   getOrderConfirmationSnapshot,
   getPendingOnlineCheckout,
   getSavedOrderPickupCode,
+  normalizeCustomerUploadUrl,
   parseUtpShopSlugFromQr,
   reconcileOrderAttempt,
   retryOrderPayment,

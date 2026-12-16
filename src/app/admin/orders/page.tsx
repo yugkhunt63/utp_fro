@@ -1,11 +1,5 @@
-import type { Metadata } from "next";
-import { OrdersDashboard } from "@/components";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = {
-  title: "Orders dashboard — UTP",
-  description: "Manage print orders, printers, and customer pickups for your shop.",
-};
-
-export default function AdminOrdersPage() {
-  return <OrdersDashboard />;
+export default function LegacyAdminOrdersRedirectPage() {
+  redirect("/shopkeeper/orders");
 }

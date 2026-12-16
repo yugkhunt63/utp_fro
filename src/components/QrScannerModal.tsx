@@ -212,7 +212,7 @@ export function QrScannerModal({ open, onClose }: QrScannerModalProps) {
               activeRef.current = false;
               stopCamera();
               onClose();
-              router.push(`/shop/${encodeURIComponent(slug)}`);
+              router.push(`/customer/shop/${encodeURIComponent(slug)}`);
               return;
             }
 
@@ -332,7 +332,7 @@ export function QrScannerModal({ open, onClose }: QrScannerModalProps) {
           )}
 
           <Link
-            href="/shops"
+            href="/customer/shops"
             onClick={handleClose}
             className={styles.directoryLink}
           >

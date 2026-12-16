@@ -80,9 +80,9 @@ export function ShopDirectory({
       <main className="utp-main utp-main--wide">
         <div className={styles.container}>
           <div className={styles.topNav}>
-            <Link href="/" className={styles.backLink}>
+            <Link href="/customer" className={styles.backLink}>
               <ArrowLeft size={16} aria-hidden="true" />
-              <span>Back to home</span>
+              <span>Back to customer home</span>
             </Link>
 
             <Button

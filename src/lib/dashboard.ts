@@ -1,4 +1,6 @@
 import type {
+  DashboardOverviewData,
+  FetchDashboardOverviewResult,
   FetchOrderPreviewResult,
   FetchOrdersResult,
   FetchShopProfileResult,
@@ -254,6 +256,63 @@ export async function fetchOrderDocumentPreview(
     };
   } catch {
     return { status: "unavailable", message: PREVIEW_UNAVAILABLE_MESSAGE };
+  }
+}
+
+/**
+ * Fetches dashboard overview KPIs, analytics series, notifications, and availability
+ * from GET /api/orders/overview when connected to the backend.
+ */
+export async function fetchDashboardOverview(): Promise<FetchDashboardOverviewResult> {
+  if (!SHOPKEEPER_API_BASE_URL) {
+    return { status: "unavailable", message: QUEUE_UNAVAILABLE_MESSAGE };
+  }
+
+  try {
+    const response = await shopkeeperFetch("/api/orders/overview", {
+      method: "GET",
+    });
+
+    if (response.status === 401 || response.status === 403) {
+      return { status: "unauthorized" };
+    }
+
+    const body = await parseJsonSafe<
+      { overview?: DashboardOverviewData } & Partial<DashboardOverviewData> &
+        ApiErrorBody
+    >(response);
+
+    const payload = body?.overview ?? body;
+    if (!response.ok || !payload?.metrics) {
+      return {
+        status: "unavailable",
+        message: body?.message || QUEUE_UNAVAILABLE_MESSAGE,
+      };
+    }
+
+    return {
+      status: "success",
+      data: {
+        metrics: payload.metrics,
+        weeklyOrders: Array.isArray(payload.weeklyOrders)
+          ? payload.weeklyOrders
+          : [],
+        revenueSeries: Array.isArray(payload.revenueSeries)
+          ? payload.revenueSeries
+          : [],
+        notifications: Array.isArray(payload.notifications)
+          ? payload.notifications
+          : [],
+        availability: payload.availability ?? {
+          isAvailable: true,
+          label: "Accepting orders",
+        },
+        currencyCode: payload.currencyCode,
+        currencySymbol: payload.currencySymbol,
+      },
+    };
+  } catch {
+    return { status: "unavailable", message: QUEUE_UNAVAILABLE_MESSAGE };
   }
 }
 

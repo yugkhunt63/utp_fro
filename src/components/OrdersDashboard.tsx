@@ -5,8 +5,12 @@ import { useRouter } from "next/navigation";
 import { AlertCircle, Banknote, CheckCircle2, Clock, Printer, RefreshCw } from "lucide-react";
 import {
   cancelShopOrder,
+  clearDevPreviewSession,
   collectShopOrder,
   fetchOrdersDashboard,
+  getDevMockDashboardDataset,
+  isDevPreviewSessionActive,
+  isDevUiPreviewAllowed,
   retryOrderPrint,
   startOrderPrint,
 } from "@/lib/shopkeeperApi";
@@ -99,6 +103,7 @@ export function OrdersDashboard({
   const actionInFlightRef = useRef(false);
 
   const [shopName, setShopName] = useState<string | undefined>(undefined);
+  const [devPreviewActive, setDevPreviewActive] = useState(false);
   const [orders, setOrders] = useState<ShopOrder[]>([]);
   const [printers, setPrinters] = useState<ShopPrinter[]>([]);
   const [apiSummary, setApiSummary] = useState<OrdersSummary | undefined>(
@@ -124,7 +129,7 @@ export function OrdersDashboard({
   >({});
 
   const redirectToLogin = useCallback(() => {
-    router.replace("/admin/login?next=/admin/orders");
+    router.replace("/shopkeeper/login?next=/shopkeeper/orders");
   }, [router]);
 
   const refreshOrders = useCallback(
@@ -174,8 +179,35 @@ export function OrdersDashboard({
     [loadDashboard, redirectToLogin]
   );
 
+  const handleDevLogout = useCallback(() => {
+    clearDevPreviewSession();
+    setDevPreviewActive(false);
+    router.push("/shopkeeper/login");
+  }, [router]);
+
   useEffect(() => {
     mountedRef.current = true;
+    const urlPreview =
+      isDevUiPreviewAllowed() &&
+      typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).get("devPreview") === "1";
+
+    if (isDevPreviewSessionActive() || urlPreview) {
+      const dataset = getDevMockDashboardDataset();
+      setDevPreviewActive(true);
+      if (dataset) {
+        setShopName(dataset.profile.shopName);
+        setOrders(dataset.orders);
+        setPrinters(dataset.queuePrinters);
+        setHasLoadedOnce(true);
+      }
+      setIsInitialLoading(false);
+      setLoadError(null);
+      return () => {
+        mountedRef.current = false;
+      };
+    }
+
     void refreshOrders();
 
     const intervalId = window.setInterval(() => {
@@ -475,19 +507,26 @@ export function OrdersDashboard({
     hasLoadedOnce ? String(value) : "—";
 
   return (
-    <AdminShell shopName={shopName} currentPath="/admin/orders">
+    <AdminShell
+      shopName={shopName}
+      currentPath="/shopkeeper/orders"
+      devPreviewActive={devPreviewActive}
+      onLogout={devPreviewActive ? handleDevLogout : undefined}
+    >
       <div className={styles.dashboard}>
         <div className={styles.topBar}>
           <h1 className={styles.heading}>Orders dashboard</h1>
-          <Button
-            type="button"
-            variant="secondary"
-            loading={isRefreshing}
-            onClick={() => void refreshOrders({ manual: true })}
-          >
-            <RefreshCw size={16} aria-hidden="true" />
-            {isRefreshing ? "Refreshing…" : "Refresh"}
-          </Button>
+          {!devPreviewActive && (
+            <Button
+              type="button"
+              variant="secondary"
+              loading={isRefreshing}
+              onClick={() => void refreshOrders({ manual: true })}
+            >
+              <RefreshCw size={16} aria-hidden="true" />
+              {isRefreshing ? "Refreshing…" : "Refresh"}
+            </Button>
+          )}
         </div>
 
         <section

@@ -10,6 +10,7 @@ import {
   parseJsonSafe,
   shopkeeperFetch,
 } from "./api";
+import { attemptDevMockLogin } from "./devMockAuth";
 
 const UNAVAILABLE_MESSAGE = "Unable to connect. Please try again.";
 
@@ -31,6 +32,14 @@ export async function loginShopkeeper(
       status: "invalid_credentials",
       message: "Incorrect email or password.",
     };
+  }
+
+  const devMockResult = await attemptDevMockLogin({
+    email: normalizedEmail,
+    password: credentials.password,
+  });
+  if (devMockResult) {
+    return devMockResult;
   }
 
   if (!SHOPKEEPER_API_BASE_URL) {

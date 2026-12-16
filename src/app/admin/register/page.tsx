@@ -1,18 +1,5 @@
-import type { Metadata } from "next";
-import { AppHeader, RegisterForm } from "@/components";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = {
-  title: "Register your shop — UTP",
-  description: "Register your xerox shop on UTP to configure pricing and manage orders.",
-};
-
-export default function AdminRegisterPage() {
-  return (
-    <>
-      <AppHeader />
-      <main className="utp-main">
-        <RegisterForm />
-      </main>
-    </>
-  );
+export default function LegacyAdminRegisterRedirectPage() {
+  redirect("/shopkeeper/register");
 }

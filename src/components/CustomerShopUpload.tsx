@@ -284,7 +284,7 @@ export function CustomerShopUpload({
           if (result.order.paymentStatus === "paid") {
             clearPendingOnlineCheckout(slug);
             router.push(
-              `/order/success/${encodeURIComponent(result.order.orderCode)}`
+              `/customer/order/success/${encodeURIComponent(result.order.orderCode)}`
             );
           }
         } else {
@@ -500,13 +500,17 @@ export function CustomerShopUpload({
 
     if (order.paymentMethod === "cash") {
       clearPendingOnlineCheckout(slug);
-      router.push(`/order/success/${encodeURIComponent(order.orderCode)}`);
+      router.push(
+        `/customer/order/success/${encodeURIComponent(order.orderCode)}`
+      );
       return;
     }
 
     if (order.paymentMethod === "online" && order.paymentStatus === "paid") {
       clearPendingOnlineCheckout(slug);
-      router.push(`/order/success/${encodeURIComponent(order.orderCode)}`);
+      router.push(
+        `/customer/order/success/${encodeURIComponent(order.orderCode)}`
+      );
       return;
     }
 
@@ -673,7 +677,7 @@ export function CustomerShopUpload({
         setPendingOrder(result.order);
         clearPendingOnlineCheckout(slug);
         router.push(
-          `/order/success/${encodeURIComponent(result.order.orderCode)}`
+          `/customer/order/success/${encodeURIComponent(result.order.orderCode)}`
         );
       } else {
         setPaymentError(result.message);
@@ -739,7 +743,7 @@ export function CustomerShopUpload({
                   You have an active print order at this shop.
                 </p>
                 <Link
-                  href={`/order/${encodeURIComponent(activeOrder.orderCode)}`}
+                  href={`/customer/order/${encodeURIComponent(activeOrder.orderCode)}`}
                   className={styles.activeOrderLink}
                 >
                   View active order
@@ -947,7 +951,9 @@ export function CustomerShopUpload({
                         type="button"
                         variant="secondary"
                         fullWidth
-                        onClick={() => router.push("/order/success?devPreview=1")}
+                        onClick={() =>
+                          router.push("/customer/order/success?devPreview=1")
+                        }
                       >
                         Inspect Token &amp; Order Success UI (Dev Only)
                       </Button>

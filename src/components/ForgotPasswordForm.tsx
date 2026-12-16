@@ -93,10 +93,10 @@ export function ForgotPasswordForm({
 
         <div className={styles.sheet}>
           <nav aria-label="Shopkeeper account mode" className={styles.authTabs}>
-            <Link href="/admin/login" className={styles.authTab}>
+            <Link href="/shopkeeper/login" className={styles.authTab}>
               Log in
             </Link>
-            <Link href="/admin/register" className={styles.authTab}>
+            <Link href="/shopkeeper/register" className={styles.authTab}>
               Register shop
             </Link>
           </nav>
@@ -163,13 +163,10 @@ export function ForgotPasswordForm({
 
           <div className={styles.footer}>
             <p className={styles.authPrompt}>
-              <Link href="/admin/login" className={styles.authLink}>
+              <Link href="/shopkeeper/login" className={styles.authLink}>
                 <ArrowLeft size={15} aria-hidden="true" />
                 <span>Back to Shopkeeper login</span>
               </Link>
-            </p>
-            <p className={styles.customerNote}>
-              Customers scanning a shop QR code do not need an account.
             </p>
           </div>
         </div>

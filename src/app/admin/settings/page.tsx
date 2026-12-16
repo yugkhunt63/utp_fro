@@ -1,12 +1,5 @@
-import type { Metadata } from "next";
-import { ShopSettings } from "@/components";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = {
-  title: "Shop settings — UTP",
-  description:
-    "Configure print pricing, printer availability, and download your shop QR code.",
-};
-
-export default function AdminSettingsPage() {
-  return <ShopSettings />;
+export default function LegacyAdminSettingsRedirectPage() {
+  redirect("/shopkeeper/settings");
 }

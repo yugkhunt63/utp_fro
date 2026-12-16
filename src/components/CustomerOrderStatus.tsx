@@ -203,7 +203,7 @@ export function CustomerOrderStatus({
               {order.shopSlug && (
                 <div>
                   <Link
-                    href={`/shop/${encodeURIComponent(order.shopSlug)}`}
+                    href={`/customer/shop/${encodeURIComponent(order.shopSlug)}`}
                     className={styles.shopLink}
                   >
                     Back to {order.shopName}

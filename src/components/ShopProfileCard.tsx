@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { LogOut, RotateCcw, ShieldCheck, Store } from "lucide-react";
+import { normalizeCustomerUploadUrl } from "@/lib/customerApi";
 import type { ShopProfileData } from "@/types";
 import { Button } from "./Button";
 import { Card } from "./Card";
@@ -39,7 +40,7 @@ export function ShopProfileCard({
             </h2>
           </div>
 
-          <Link href="/admin/settings" className={styles.settingsLink}>
+          <Link href="/shopkeeper/settings" className={styles.settingsLink}>
             Open full settings
           </Link>
         </div>
@@ -98,7 +99,9 @@ export function ShopProfileCard({
             {profile.customerUploadUrl && (
               <div className={styles.metaItemFull}>
                 <dt className={styles.metaLabel}>Customer upload URL</dt>
-                <dd className={styles.metaValue}>{profile.customerUploadUrl}</dd>
+                <dd className={styles.metaValue}>
+                  {normalizeCustomerUploadUrl(profile.customerUploadUrl)}
+                </dd>
               </div>
             )}
           </dl>
@@ -130,22 +133,16 @@ export function ShopProfileCard({
         )}
 
         <div className={styles.actionsRow}>
-          {devPreviewActive ? (
-            <Link href="/admin/login" className={styles.loginLinkButton}>
-              Go to Shopkeeper login
-            </Link>
-          ) : (
-            <Button
-              type="button"
-              variant="secondary"
-              loading={isLoggingOut}
-              disabled={isLoggingOut}
-              onClick={onLogout}
-            >
-              <LogOut size={16} aria-hidden="true" />
-              {isLoggingOut ? "Logging out…" : "Log out"}
-            </Button>
-          )}
+          <Button
+            type="button"
+            variant="secondary"
+            loading={isLoggingOut}
+            disabled={isLoggingOut}
+            onClick={onLogout}
+          >
+            <LogOut size={16} aria-hidden="true" />
+            {isLoggingOut ? "Logging out…" : "Log out"}
+          </Button>
         </div>
       </Card>
     </div>

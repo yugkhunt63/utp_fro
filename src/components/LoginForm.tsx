@@ -20,8 +20,11 @@ function resolveSafeRedirect(
   if (!nextParam) {
     return fallback;
   }
-  if (nextParam.startsWith("/admin/") && !nextParam.startsWith("//")) {
+  if (nextParam.startsWith("/shopkeeper/") && !nextParam.startsWith("//")) {
     return nextParam;
+  }
+  if (nextParam.startsWith("/admin/") && !nextParam.startsWith("//")) {
+    return nextParam.replace(/^\/admin\//, "/shopkeeper/");
   }
   return fallback;
 }
@@ -33,7 +36,7 @@ export interface LoginFormProps {
 
 export function LoginForm({
   onAuthenticate = loginShopkeeper,
-  redirectTo = "/admin/dashboard",
+  redirectTo = "/shopkeeper/dashboard",
 }: LoginFormProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -151,13 +154,13 @@ export function LoginForm({
         <div className={styles.sheet}>
           <nav aria-label="Shopkeeper account mode" className={styles.authTabs}>
             <Link
-              href="/admin/login"
+              href="/shopkeeper/login"
               aria-current="page"
               className={`${styles.authTab} ${styles.authTabActive}`}
             >
               Log in
             </Link>
-            <Link href="/admin/register" className={styles.authTab}>
+            <Link href="/shopkeeper/register" className={styles.authTab}>
               Register shop
             </Link>
           </nav>
@@ -222,7 +225,7 @@ export function LoginForm({
             />
 
             <div className={styles.optionsRow}>
-              <Link href="/admin/forgot-password" className={styles.forgotLink}>
+              <Link href="/shopkeeper/forgot-password" className={styles.forgotLink}>
                 Forgot password?
               </Link>
             </div>
@@ -253,16 +256,13 @@ export function LoginForm({
           <div className={styles.footer}>
             <p className={styles.authPrompt}>
               <span>New to UTP?</span>
-              <Link href="/admin/register" className={styles.authLink}>
+              <Link href="/shopkeeper/register" className={styles.authLink}>
                 Register your shop
               </Link>
             </p>
-            <p className={styles.customerNote}>
-              Customers scanning a shop QR code do not need an account.
-            </p>
             {isDevUiPreviewAllowed() && (
               <Link
-                href="/admin/dashboard?devPreview=1"
+                href="/shopkeeper/dashboard?devPreview=1"
                 className={styles.devPreviewLink}
               >
                 <Eye size={14} aria-hidden="true" />

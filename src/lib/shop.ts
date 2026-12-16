@@ -175,7 +175,7 @@ const SHOPS_DIRECTORY_UNAVAILABLE_MESSAGE =
 
 /**
  * Parses and validates a UTP shop QR code payload, returning the dynamic shop slug
- * for /shop/[slug] or null when the QR content is not a valid UTP shop upload link.
+ * for /customer/shop/[slug] (and legacy /shop/[slug]) or null when invalid.
  */
 export function parseUtpShopSlugFromQr(rawValue: string): string | null {
   const trimmed = rawValue.trim();
@@ -195,7 +195,7 @@ export function parseUtpShopSlugFromQr(rawValue: string): string | null {
     return null;
   }
 
-  const match = /^\/shop\/([^/]+)\/?$/i.exec(pathname);
+  const match = /^\/(?:customer\/)?shop\/([^/]+)\/?$/i.exec(pathname);
   if (!match?.[1]) return null;
 
   try {
@@ -205,6 +205,36 @@ export function parseUtpShopSlugFromQr(rawValue: string): string | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Upgrades a backend-supplied /shop/[slug] upload URL to /customer/shop/[slug]
+ * while preserving origin and query string, and never inventing missing URLs.
+ */
+export function normalizeCustomerUploadUrl(rawUrl?: string | null): string {
+  const trimmed = rawUrl?.trim() ?? "";
+  if (!trimmed) return "";
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      const legacyMatch = /^\/shop\/([^/]+)\/?$/i.exec(parsed.pathname);
+      if (legacyMatch?.[1]) {
+        parsed.pathname = `/customer/shop/${legacyMatch[1]}`;
+        return parsed.toString();
+      }
+      return trimmed;
+    } catch {
+      return trimmed;
+    }
+  }
+
+  const legacyPathMatch = /^\/shop\/([^/?#]+)(\/?(?:[?#].*)?)$/i.exec(trimmed);
+  if (legacyPathMatch?.[1]) {
+    return `/customer/shop/${legacyPathMatch[1]}${legacyPathMatch[2] ?? ""}`;
+  }
+
+  return trimmed;
 }
 
 /**

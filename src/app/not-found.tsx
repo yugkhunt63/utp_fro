@@ -4,7 +4,7 @@ import { AppHeader, Card } from "@/components";
 export default function NotFoundPage() {
   return (
     <>
-      <AppHeader />
+      <AppHeader homeHref="/customer" />
       <main className="utp-main">
         <Card as="section" aria-labelledby="not-found-heading">
           <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
@@ -15,11 +15,11 @@ export default function NotFoundPage() {
               Page not found
             </h1>
             <p style={{ margin: 0, color: "var(--color-text-secondary)", fontSize: "0.9375rem" }}>
-              The requested page could not be found. Return to UTP home to open a shop upload page, track an order, or sign in as a shopkeeper.
+              The requested page could not be found. Return to the UTP customer portal to scan a shop QR code, upload documents, or track an order.
             </p>
             <div>
               <Link
-                href="/"
+                href="/customer"
                 style={{
                   display: "inline-flex",
                   alignItems: "center",
@@ -33,7 +33,7 @@ export default function NotFoundPage() {
                   textDecoration: "none",
                 }}
               >
-                Back to UTP home
+                Back to Customer Portal
               </Link>
             </div>
           </div>

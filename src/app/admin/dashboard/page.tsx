@@ -1,17 +1,25 @@
-import { Suspense } from "react";
-import type { Metadata } from "next";
-import { ShopkeeperDashboard } from "@/components";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = {
-  title: "Shopkeeper Dashboard — UTP",
-  description:
-    "Manage live print orders, document previews, shop QR code, print pricing, order history, and printer settings.",
-};
+function toQueryString(
+  resolved: Record<string, string | string[] | undefined>
+): string {
+  const qs = new URLSearchParams();
+  for (const [key, value] of Object.entries(resolved)) {
+    if (typeof value === "string") {
+      qs.set(key, value);
+    } else if (Array.isArray(value)) {
+      value.forEach((v) => qs.append(key, v));
+    }
+  }
+  const str = qs.toString();
+  return str ? `?${str}` : "";
+}
 
-export default function AdminDashboardPage() {
-  return (
-    <Suspense fallback={null}>
-      <ShopkeeperDashboard />
-    </Suspense>
-  );
+export default async function LegacyAdminDashboardRedirectPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const resolved = await searchParams;
+  redirect(`/shopkeeper/dashboard${toQueryString(resolved)}`);
 }

@@ -470,11 +470,11 @@ export function CustomerOrderSuccess({
                 <Download size={16} aria-hidden="true" />
                 <span>Save Token</span>
               </Button>
-              <Link href="/order" className={styles.linkButtonPrimary}>
+              <Link href="/customer/order" className={styles.linkButtonPrimary}>
                 <Search size={16} aria-hidden="true" />
                 <span>Track My Order</span>
               </Link>
-              <Link href="/" className={styles.linkButtonSecondary}>
+              <Link href="/customer" className={styles.linkButtonSecondary}>
                 <Home size={16} aria-hidden="true" />
                 <span>Back to Home</span>
               </Link>
@@ -582,11 +582,11 @@ export function OrderConfirmationView({
                       <span>Retry</span>
                     </Button>
                   )}
-                  <Link href="/order" className={styles.linkButtonSecondary}>
+                  <Link href="/customer/order" className={styles.linkButtonSecondary}>
                     <Search size={16} aria-hidden="true" />
                     <span>Track My Order</span>
                   </Link>
-                  <Link href="/" className={styles.linkButtonSecondary}>
+                  <Link href="/customer" className={styles.linkButtonSecondary}>
                     <Home size={16} aria-hidden="true" />
                     <span>Back to Home</span>
                   </Link>
@@ -645,20 +645,20 @@ export function OrderConfirmationView({
                     </Button>
                     {confirmation.shopSlug && (
                       <Link
-                        href={`/shop/${encodeURIComponent(confirmation.shopSlug)}?orderCode=${encodeURIComponent(confirmation.orderCode)}`}
+                        href={`/customer/shop/${encodeURIComponent(confirmation.shopSlug)}?orderCode=${encodeURIComponent(confirmation.orderCode)}`}
                         className={styles.linkButtonSecondary}
                       >
                         <span>Return to payment step</span>
                       </Link>
                     )}
                     <Link
-                      href={`/order/${encodeURIComponent(confirmation.orderCode)}`}
+                      href={`/customer/order/${encodeURIComponent(confirmation.orderCode)}`}
                       className={styles.linkButtonSecondary}
                     >
                       <Search size={16} aria-hidden="true" />
                       <span>Track My Order</span>
                     </Link>
-                    <Link href="/" className={styles.linkButtonSecondary}>
+                    <Link href="/customer" className={styles.linkButtonSecondary}>
                       <Home size={16} aria-hidden="true" />
                       <span>Back to Home</span>
                     </Link>
@@ -990,14 +990,14 @@ export function OrderConfirmationView({
                   </Button>
 
                   <Link
-                    href={`/order/${encodeURIComponent(confirmation.orderCode)}`}
+                    href={`/customer/order/${encodeURIComponent(confirmation.orderCode)}`}
                     className={styles.linkButtonPrimary}
                   >
                     <Search size={16} aria-hidden="true" />
                     <span>Track My Order</span>
                   </Link>
 
-                  <Link href="/" className={styles.linkButtonSecondary}>
+                  <Link href="/customer" className={styles.linkButtonSecondary}>
                     <Home size={16} aria-hidden="true" />
                     <span>Back to Home</span>
                   </Link>

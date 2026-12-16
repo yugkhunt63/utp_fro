@@ -30,7 +30,7 @@ export function OrderTrackingLookup() {
 
     setError(undefined);
     setIsNavigating(true);
-    router.push(`/order/${encodeURIComponent(trimmed)}`);
+    router.push(`/customer/order/${encodeURIComponent(trimmed)}`);
   };
 
   return (
@@ -38,9 +38,9 @@ export function OrderTrackingLookup() {
       <AppHeader />
       <main className="utp-main">
         <div className={styles.container}>
-          <Link href="/" className={styles.backLink}>
+          <Link href="/customer" className={styles.backLink}>
             <ArrowLeft size={16} aria-hidden="true" />
-            <span>Back to home</span>
+            <span>Back to customer home</span>
           </Link>
 
           <Card as="section" aria-labelledby="track-order-heading">

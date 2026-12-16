@@ -3,9 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  clearDevPreviewSession,
   fetchPricingConfig,
   fetchShopPrinters,
   fetchShopQrDetails,
+  getDevMockDashboardDataset,
+  isDevPreviewSessionActive,
+  isDevUiPreviewAllowed,
   savePagePrice,
   updatePrinterEnabled,
 } from "@/lib/shopkeeperApi";
@@ -80,9 +84,10 @@ export function ShopSettings({
   const [qrLoading, setQrLoading] = useState(true);
   const [qrError, setQrError] = useState<string | null>(null);
   const [qrData, setQrData] = useState<ShopQrData | null>(null);
+  const [devPreviewActive, setDevPreviewActive] = useState(false);
 
   const redirectToLogin = useCallback(() => {
-    router.replace("/admin/login?next=/admin/settings");
+    router.replace("/shopkeeper/login?next=/shopkeeper/settings");
   }, [router]);
 
   const fetchPricing = useCallback(async () => {
@@ -173,8 +178,36 @@ export function ShopSettings({
     }
   }, [loadQr, redirectToLogin]);
 
+  const handleDevLogout = useCallback(() => {
+    clearDevPreviewSession();
+    setDevPreviewActive(false);
+    router.push("/shopkeeper/login");
+  }, [router]);
+
   useEffect(() => {
     mountedRef.current = true;
+    const urlPreview =
+      isDevUiPreviewAllowed() &&
+      typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).get("devPreview") === "1";
+
+    if (isDevPreviewSessionActive() || urlPreview) {
+      const dataset = getDevMockDashboardDataset();
+      setDevPreviewActive(true);
+      if (dataset) {
+        setPricingConfig(dataset.pricingConfig);
+        setPrinters(dataset.printers);
+        setPrintersShopName(dataset.profile.shopName);
+        setQrData(dataset.qrData);
+      }
+      setPricingLoading(false);
+      setPrintersLoading(false);
+      setQrLoading(false);
+      return () => {
+        mountedRef.current = false;
+      };
+    }
+
     void fetchPricing();
     void fetchPrinters();
     void fetchQr();
@@ -231,7 +264,12 @@ export function ShopSettings({
     undefined;
 
   return (
-    <AdminShell shopName={shopName} currentPath="/admin/settings">
+    <AdminShell
+      shopName={shopName}
+      currentPath="/shopkeeper/settings"
+      devPreviewActive={devPreviewActive}
+      onLogout={devPreviewActive ? handleDevLogout : undefined}
+    >
       <div className={styles.page}>
         <h1 className={styles.heading}>Shop settings</h1>
 

@@ -80,7 +80,7 @@ export function ShopCard({ shop }: ShopCardProps) {
 
       <div className={styles.footer}>
         <Link
-          href={`/shop/${encodeURIComponent(shop.slug)}`}
+          href={`/customer/shop/${encodeURIComponent(shop.slug)}`}
           className={styles.selectLink}
         >
           <span>Select shop &amp; upload</span>

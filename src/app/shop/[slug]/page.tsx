@@ -1,21 +1,27 @@
-import { Suspense } from "react";
-import type { Metadata } from "next";
-import { CustomerShopUpload } from "@/components";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = {
-  title: "Upload document — UTP",
-  description: "Upload your document or image to print at this UTP shop.",
-};
+function toQueryString(
+  resolved: Record<string, string | string[] | undefined>
+): string {
+  const qs = new URLSearchParams();
+  for (const [key, value] of Object.entries(resolved)) {
+    if (typeof value === "string") {
+      qs.set(key, value);
+    } else if (Array.isArray(value)) {
+      value.forEach((v) => qs.append(key, v));
+    }
+  }
+  const str = qs.toString();
+  return str ? `?${str}` : "";
+}
 
-export default async function CustomerShopPage({
+export default async function LegacyShopRedirectPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const { slug } = await params;
-  return (
-    <Suspense fallback={null}>
-      <CustomerShopUpload slug={decodeURIComponent(slug)} />
-    </Suspense>
-  );
+  const [{ slug }, resolvedSearch] = await Promise.all([params, searchParams]);
+  redirect(`/customer/shop/${encodeURIComponent(decodeURIComponent(slug))}${toQueryString(resolvedSearch)}`);
 }

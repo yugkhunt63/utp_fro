@@ -5,6 +5,11 @@ export {
   requestPasswordReset,
 } from "./auth";
 export {
+  clearDevPreviewSession,
+  isDevMockLoginEnabled,
+  isDevPreviewSessionActive,
+} from "./devMockAuth";
+export {
   cancelShopOrder,
   collectShopOrder,
   fetchOrdersDashboard,
@@ -13,12 +18,15 @@ export {
 } from "./orders";
 export {
   fetchDashboardOrders,
+  fetchDashboardOverview,
   fetchOrderDocumentPreview,
   fetchOrderHistory,
   fetchShopProfile,
   isDevUiPreviewAllowed,
   logoutShopkeeper,
 } from "./dashboard";
+export { getDevMockDashboardDataset } from "./devMockDashboardData";
+export type { DevMockDashboardDataset } from "./devMockDashboardData";
 export {
   fetchPricingConfig,
   fetchShopPrinters,

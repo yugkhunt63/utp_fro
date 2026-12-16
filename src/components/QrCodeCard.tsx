@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { Check, Copy, Download, Printer, RotateCcw, Share2 } from "lucide-react";
+import { normalizeCustomerUploadUrl } from "@/lib/customerApi";
 import type { ShopQrData } from "@/types";
 import { Button } from "./Button";
 import { Card } from "./Card";
@@ -36,7 +37,7 @@ export function QrCodeCard({
   const [isDownloading, setIsDownloading] = useState(false);
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
 
-  const canonicalUrl = qrData?.customerUploadUrl?.trim() || "";
+  const canonicalUrl = normalizeCustomerUploadUrl(qrData?.customerUploadUrl);
   const apiQrImageUrl = qrData?.qrImageUrl?.trim() || "";
 
   useEffect(() => {

@@ -273,6 +273,34 @@
   .queueSplit {
     grid-template-columns: minmax(0, 1fr) 24rem;
   }
+
+  .queueSplitEmpty {
+    column-gap: var(--space-5);
+    row-gap: var(--space-4);
+    align-items: stretch;
+  }
+
+  .queueSplitEmpty > .queuePrimary {
+    display: contents;
+  }
+
+  .queueSplitEmpty > .queuePrimary > :first-child {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .queueSplitEmpty > .queuePrimary > :not(:first-child) {
+    grid-column: 1 / -1;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .queueSplitEmpty > .detailColumn {
+    grid-column: 2;
+    grid-row: 1;
+    display: flex;
+    align-self: stretch;
+  }
 }
 
 .queuePrimary {

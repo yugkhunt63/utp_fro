@@ -1,5 +1,5 @@
-import { HomeFlow } from "@/components";
+import { redirect } from "next/navigation";
 
-export default function HomePage() {
-  return <HomeFlow />;
+export default function RootPage() {
+  redirect("/customer");
 }
