@@ -1,20 +1,17 @@
 "use client";
 
 import { useId } from "react";
-import { CheckCircle2, Printer, RotateCcw, XCircle } from "lucide-react";
+import { Printer, RotateCcw, XCircle } from "lucide-react";
 import type { PrintColorMode, ShopOrder, ShopPrinter } from "@/types";
 import { Button } from "./Button";
-import { TextField } from "./TextField";
 import styles from "./OrderActions.module.css";
 
-export type OrderActionKind = "print" | "retry_print" | "cancel" | "collect";
+export type OrderActionKind = "print" | "retry_print" | "cancel";
 
 export interface OpenOrderAction {
   orderId: string;
   kind: OrderActionKind;
   printerId: string;
-  pickupCode: string;
-  cashConfirmed: boolean;
   validationError?: string;
 }
 
@@ -38,11 +35,6 @@ export interface OrderActionsProps {
     isRetry: boolean
   ) => Promise<void>;
   onSubmitCancel: (order: ShopOrder) => Promise<void>;
-  onSubmitCollect: (
-    order: ShopOrder,
-    pickupCode: string,
-    cashConfirmed: boolean
-  ) => Promise<void>;
 }
 
 export function getCompatiblePrinters(
@@ -93,7 +85,6 @@ export function OrderActions({
   onUpdateAction,
   onSubmitPrint,
   onSubmitCancel,
-  onSubmitCollect,
 }: OrderActionsProps) {
   const printerSelectId = useId();
   const isOpen = activeAction?.orderId === order.id;
@@ -102,8 +93,7 @@ export function OrderActions({
   const hasAnyAction =
     order.canPrint ||
     order.canRetryPrint ||
-    order.canCancel ||
-    order.canCollect;
+    order.canCancel;
 
   const { compatible, unavailableReason } = getCompatiblePrinters(
     printers,
@@ -117,7 +107,7 @@ export function OrderActions({
 
   return (
     <div className={styles.container}>
-      {!isOpen && (
+      {!isOpen && hasAnyAction && (
         <div className={styles.buttonRow}>
           {order.canPrint && (
             <Button
@@ -153,22 +143,6 @@ export function OrderActions({
               <XCircle size={16} aria-hidden="true" />
               Cancel
             </Button>
-          )}
-
-          {order.canCollect && (
-            <Button
-              type="button"
-              variant="primary"
-              disabled={isPending}
-              onClick={() => onOpenAction(order, "collect")}
-            >
-              <CheckCircle2 size={16} aria-hidden="true" />
-              Collected
-            </Button>
-          )}
-
-          {!hasAnyAction && (
-            <span className={styles.noActions}>No actions available</span>
           )}
         </div>
       )}
@@ -274,87 +248,6 @@ export function OrderActions({
               onClick={onCloseAction}
             >
               Keep order
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {isOpen && activeAction.kind === "collect" && (
-        <div className={styles.panel}>
-          <p className={styles.panelTitle}>
-            Complete pickup for {order.token}
-          </p>
-
-          <TextField
-            label="Pickup code"
-            type="text"
-            name={`pickupCode-${order.id}`}
-            autoComplete="off"
-            required
-            disabled={isPending}
-            value={activeAction.pickupCode}
-            onChange={(event) =>
-              onUpdateAction({
-                pickupCode: event.target.value,
-                validationError: undefined,
-              })
-            }
-          />
-
-          {order.cashDue && (
-            <div className={styles.cashBox}>
-              <p className={styles.cashAmount}>
-                {order.cashDueAmount
-                  ? `Cash due: ${order.cashDueAmount}`
-                  : "Cash payment due — confirm receipt before collecting."}
-              </p>
-              <label className={styles.checkboxLabel}>
-                <input
-                  type="checkbox"
-                  checked={activeAction.cashConfirmed}
-                  disabled={isPending}
-                  onChange={(event) =>
-                    onUpdateAction({
-                      cashConfirmed: event.target.checked,
-                      validationError: undefined,
-                    })
-                  }
-                  className={styles.checkbox}
-                />
-                <span>Cash received from customer</span>
-              </label>
-            </div>
-          )}
-
-          {activeAction.validationError && (
-            <p role="alert" className={styles.errorText}>
-              {activeAction.validationError}
-            </p>
-          )}
-
-          <div className={styles.buttonRow}>
-            <Button
-              type="button"
-              variant="primary"
-              loading={isPending}
-              disabled={isPending}
-              onClick={() =>
-                void onSubmitCollect(
-                  order,
-                  activeAction.pickupCode,
-                  activeAction.cashConfirmed
-                )
-              }
-            >
-              {isPending ? "Confirming…" : "Confirm collected"}
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={isPending}
-              onClick={onCloseAction}
-            >
-              Close
             </Button>
           </div>
         </div>

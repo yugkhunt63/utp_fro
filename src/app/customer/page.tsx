@@ -4,7 +4,7 @@ import { CustomerHome } from "@/components";
 export const metadata: Metadata = {
   title: "Customer Print Portal — UTP",
   description:
-    "Scan a shop QR code, select a printing shop, upload documents, and track your print order without logging in.",
+    "Scan a shop QR code, enter a shop code, or select a printing shop to upload documents and collect your print without logging in.",
 };
 
 export default function CustomerPortalPage() {

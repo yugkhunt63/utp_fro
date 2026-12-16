@@ -133,6 +133,9 @@ export type { RegisterFormProps } from "./RegisterForm";
 export { ShopCard } from "./ShopCard";
 export type { ShopCardProps } from "./ShopCard";
 
+export { ShopCodeModal } from "./ShopCodeModal";
+export type { ShopCodeModalProps } from "./ShopCodeModal";
+
 export { ShopDirectory } from "./ShopDirectory";
 export type { ShopDirectoryProps } from "./ShopDirectory";
 

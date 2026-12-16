@@ -5,7 +5,6 @@ import { useRouter, useSearchParams } from "next/navigation";
 import {
   cancelShopOrder,
   clearDevPreviewSession,
-  collectShopOrder,
   fetchDashboardOrders,
   fetchDashboardOverview,
   fetchOrderHistory,
@@ -23,7 +22,6 @@ import {
   savePagePrice,
 } from "@/lib/shopkeeperApi";
 import type {
-  CollectOrderPayload,
   DashboardOverviewData,
   DashboardSectionId,
   FetchDashboardOverviewResult,
@@ -86,6 +84,25 @@ function mergePricingRule(
   return next;
 }
 
+export function filterLivePrintQueueOrders(
+  orders: ShopOrder[],
+  searchQuery: string,
+  statusFilter: "all" | OrderLifecycleStatus
+): ShopOrder[] {
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  return orders.filter((order) => {
+    const customerName = (order.customerName?.trim() || "Guest").toLowerCase();
+    const matchesSearch =
+      normalizedQuery.length === 0 ||
+      order.token.toLowerCase().includes(normalizedQuery) ||
+      customerName.includes(normalizedQuery);
+    const matchesStatus =
+      statusFilter === "all" || order.orderStatus === statusFilter;
+    return matchesSearch && matchesStatus;
+  });
+}
+
 function resolveSection(raw: string | null): DashboardSectionId {
   switch (raw) {
     case "queue":
@@ -117,10 +134,6 @@ export interface UseShopkeeperDashboardDeps {
   onPrintOrder?: (orderId: string, printerId: string) => Promise<OrderActionResult>;
   onRetryOrder?: (orderId: string, printerId: string) => Promise<OrderActionResult>;
   onCancelOrder?: (orderId: string) => Promise<OrderActionResult>;
-  onCollectOrder?: (
-    orderId: string,
-    payload: CollectOrderPayload
-  ) => Promise<OrderActionResult>;
   onLogout?: () => Promise<LogoutResult>;
 }
 
@@ -138,7 +151,6 @@ export function useShopkeeperDashboard(deps: UseShopkeeperDashboardDeps = {}) {
     onPrintOrder = startOrderPrint,
     onRetryOrder = retryOrderPrint,
     onCancelOrder = cancelShopOrder,
-    onCollectOrder = collectShopOrder,
     onLogout = logoutShopkeeper,
   } = deps;
 
@@ -495,19 +507,9 @@ export function useShopkeeperDashboard(deps: UseShopkeeperDashboardDeps = {}) {
     [orders, serverSummary]
   );
 
-  const normalizedQuery = searchQuery.trim().toLowerCase();
-
   const filteredOrders = useMemo(
-    () =>
-      orders.filter((order) => {
-        const matchesToken =
-          normalizedQuery.length === 0 ||
-          order.token.toLowerCase().includes(normalizedQuery);
-        const matchesStatus =
-          statusFilter === "all" || order.orderStatus === statusFilter;
-        return matchesToken && matchesStatus;
-      }),
-    [orders, normalizedQuery, statusFilter]
+    () => filterLivePrintQueueOrders(orders, searchQuery, statusFilter),
+    [orders, searchQuery, statusFilter]
   );
 
   const selectedOrder = useMemo(() => {
@@ -548,8 +550,6 @@ export function useShopkeeperDashboard(deps: UseShopkeeperDashboardDeps = {}) {
       orderId: order.id,
       kind,
       printerId: compatible.length === 1 ? compatible[0].id : "",
-      pickupCode: "",
-      cashConfirmed: false,
     });
   };
 
@@ -656,70 +656,6 @@ export function useShopkeeperDashboard(deps: UseShopkeeperDashboardDeps = {}) {
         setOrderFeedback(order.id, {
           tone: "error",
           message: "Unable to cancel order. Please try again.",
-        });
-      }
-    } finally {
-      actionInFlightRef.current = false;
-      if (mountedRef.current) setPendingOrderId(null);
-    }
-  };
-
-  const handleSubmitCollect = async (
-    order: ShopOrder,
-    pickupCode: string,
-    cashConfirmed: boolean
-  ) => {
-    if (actionInFlightRef.current) return;
-    if (!pickupCode.trim()) {
-      handleUpdateAction({
-        validationError: "Please enter the customer's pickup code.",
-      });
-      return;
-    }
-    if (order.cashDue && !cashConfirmed) {
-      handleUpdateAction({
-        validationError: "Confirm cash receipt before marking collected.",
-      });
-      return;
-    }
-    if (devPreviewActive) {
-      setOrderFeedback(order.id, {
-        tone: "info",
-        message:
-          "Development Mode: Order collection verification requires the live backend.",
-      });
-      setActiveAction(null);
-      return;
-    }
-
-    actionInFlightRef.current = true;
-    setPendingOrderId(order.id);
-    setOrderFeedback(order.id, undefined);
-
-    try {
-      const result = await onCollectOrder(order.id, {
-        pickupCode: pickupCode.trim(),
-        cashConfirmed,
-      });
-      if (!mountedRef.current) return;
-      if (result.status === "unauthorized") {
-        handleUnauthorized();
-        return;
-      }
-      if (result.status === "success") {
-        setActiveAction(null);
-        void fetchQueueData();
-        void fetchHistoryData();
-      } else if (result.status === "invalid_code") {
-        handleUpdateAction({ validationError: result.message });
-      } else {
-        setOrderFeedback(order.id, { tone: "error", message: result.message });
-      }
-    } catch {
-      if (mountedRef.current) {
-        setOrderFeedback(order.id, {
-          tone: "error",
-          message: "Unable to confirm collection. Please try again.",
         });
       }
     } finally {
@@ -874,7 +810,6 @@ export function useShopkeeperDashboard(deps: UseShopkeeperDashboardDeps = {}) {
     handleUpdateAction,
     handleSubmitPrint,
     handleSubmitCancel,
-    handleSubmitCollect,
     handleSavePrice,
     handleRuleSaved,
     handleTogglePrinter,

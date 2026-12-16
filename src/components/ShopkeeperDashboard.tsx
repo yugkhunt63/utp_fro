@@ -112,7 +112,6 @@ export function ShopkeeperDashboard(props: ShopkeeperDashboardProps) {
     handleUpdateAction,
     handleSubmitPrint,
     handleSubmitCancel,
-    handleSubmitCollect,
     handleSavePrice,
     handleRuleSaved,
     handleTogglePrinter,
@@ -217,10 +216,10 @@ export function ShopkeeperDashboard(props: ShopkeeperDashboardProps) {
         <Card as="section" aria-label="Search and filter live print queue">
           <div className={styles.controls}>
             <TextField
-              label="Search by token"
+              label="Search by token or customer name"
               type="text"
               name="dashboardTokenSearch"
-              placeholder="Enter order token"
+              placeholder="Enter token number or customer name"
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
             />
@@ -326,7 +325,7 @@ export function ShopkeeperDashboard(props: ShopkeeperDashboardProps) {
               <div className={styles.stateCard}>
                 <h2 className={styles.stateTitle}>No matching orders</h2>
                 <p className={styles.mutedText}>
-                  No orders match your current token search or status filter.
+                  No orders match your current search or status filter.
                 </p>
                 <Button
                   type="button"
@@ -350,13 +349,13 @@ export function ShopkeeperDashboard(props: ShopkeeperDashboardProps) {
             pendingOrderId={pendingOrderId}
             feedbackByOrderId={feedbackByOrderId}
             selectedOrderId={selectedOrderId}
+            actionsMode="compact"
             onSelectOrder={(order) => setSelectedOrderId(order.id)}
             onOpenAction={handleOpenAction}
             onCloseAction={handleCloseAction}
             onUpdateAction={handleUpdateAction}
             onSubmitPrint={handleSubmitPrint}
             onSubmitCancel={handleSubmitCancel}
-            onSubmitCollect={handleSubmitCollect}
           />
         )}
       </div>
@@ -378,7 +377,6 @@ export function ShopkeeperDashboard(props: ShopkeeperDashboardProps) {
           onUpdateAction={handleUpdateAction}
           onSubmitPrint={handleSubmitPrint}
           onSubmitCancel={handleSubmitCancel}
-          onSubmitCollect={handleSubmitCollect}
         />
       </aside>
     </div>
@@ -605,7 +603,6 @@ export function ShopkeeperDashboard(props: ShopkeeperDashboardProps) {
                 onUpdateAction={handleUpdateAction}
                 onSubmitPrint={handleSubmitPrint}
                 onSubmitCancel={handleSubmitCancel}
-                onSubmitCollect={handleSubmitCollect}
               />
             </aside>
           </div>

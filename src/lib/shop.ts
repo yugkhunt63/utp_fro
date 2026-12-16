@@ -25,6 +25,7 @@ import type {
   UploadDocumentPayload,
   UploadDocumentResult,
   UploadPreviewData,
+  ValidateShopCodeResult,
 } from "@/types";
 import {
   CUSTOMER_API_BASE_URL,
@@ -172,6 +173,47 @@ export async function fetchPublicShop(
 
 const SHOPS_DIRECTORY_UNAVAILABLE_MESSAGE =
   "Printing shop directory is currently unavailable. Please check the backend connection or scan the shop QR code directly.";
+
+const SHOP_CODE_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]{1,63}$/;
+
+/**
+ * Validates a shop code entered by a customer against the backend public shop API
+ * without simulating validation or hardcoding shop records.
+ */
+export async function validateShopCode(
+  shopCode: string
+): Promise<ValidateShopCodeResult> {
+  const trimmedCode = shopCode.trim();
+  if (!trimmedCode || !SHOP_CODE_PATTERN.test(trimmedCode)) {
+    return {
+      status: "invalid",
+      message: "Please enter a valid shop code (letters, numbers, hyphens, or underscores).",
+    };
+  }
+
+  const result = await fetchPublicShop(trimmedCode);
+  if (result.status === "success" && result.shop.slug.trim()) {
+    return {
+      status: "valid",
+      shop: result.shop,
+    };
+  }
+
+  if (result.status === "not_found") {
+    return {
+      status: "invalid",
+      message: "No printing shop matches that code. Please check the code and try again.",
+    };
+  }
+
+  return {
+    status: "unavailable",
+    message:
+      result.status === "unavailable"
+        ? result.message
+        : SHOP_UNAVAILABLE_MESSAGE,
+  };
+}
 
 /**
  * Parses and validates a UTP shop QR code payload, returning the dynamic shop slug

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Home, Printer, Search, Store } from "lucide-react";
+import { Home, Printer, Store } from "lucide-react";
 import { CmykStrip } from "./CmykStrip";
 import { PortalContext } from "./PortalContext";
 import styles from "./CustomerPortalShell.module.css";
@@ -12,7 +12,6 @@ import styles from "./CustomerPortalShell.module.css";
 const CUSTOMER_NAV_ITEMS = [
   { href: "/customer", label: "Home", icon: Home, exact: true },
   { href: "/customer/shops", label: "Shops", icon: Store, exact: false },
-  { href: "/customer/order", label: "Track Order", icon: Search, exact: false },
 ];
 
 export interface CustomerPortalShellProps {

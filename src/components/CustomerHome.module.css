@@ -102,10 +102,11 @@
   gap: var(--space-3);
 }
 
-.customerPrimaryButton {
+.customerActions .customerPrimaryButton {
   min-height: 3rem;
 }
 
+.customerActions .customerSecondaryButton,
 .customerSecondaryButton {
   display: inline-flex;
   align-items: center;

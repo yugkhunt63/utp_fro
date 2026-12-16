@@ -244,6 +244,11 @@ export type FetchPublicShopResult =
   | { status: "not_found"; message: string }
   | { status: "unavailable"; message: string };
 
+export type ValidateShopCodeResult =
+  | { status: "valid"; shop: PublicShopInfo }
+  | { status: "invalid"; message: string }
+  | { status: "unavailable"; message: string };
+
 export type UploadProgressPhase =
   | "idle"
   | "uploading"

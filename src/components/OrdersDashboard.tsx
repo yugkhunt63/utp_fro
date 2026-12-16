@@ -6,7 +6,6 @@ import { AlertCircle, Banknote, CheckCircle2, Clock, Printer, RefreshCw } from "
 import {
   cancelShopOrder,
   clearDevPreviewSession,
-  collectShopOrder,
   fetchOrdersDashboard,
   getDevMockDashboardDataset,
   isDevPreviewSessionActive,
@@ -14,8 +13,8 @@ import {
   retryOrderPrint,
   startOrderPrint,
 } from "@/lib/shopkeeperApi";
+import { filterLivePrintQueueOrders } from "@/hooks/useShopkeeperDashboard";
 import type {
-  CollectOrderPayload,
   FetchOrdersResult,
   OrderActionResult,
   OrderLifecycleStatus,
@@ -62,10 +61,6 @@ export interface OrdersDashboardProps {
     printerId: string
   ) => Promise<OrderActionResult>;
   onCancelOrder?: (orderId: string) => Promise<OrderActionResult>;
-  onCollectOrder?: (
-    orderId: string,
-    payload: CollectOrderPayload
-  ) => Promise<OrderActionResult>;
 }
 
 function computeSummary(
@@ -93,7 +88,6 @@ export function OrdersDashboard({
   onStartPrint = startOrderPrint,
   onRetryPrint = retryOrderPrint,
   onCancelOrder = cancelShopOrder,
-  onCollectOrder = collectShopOrder,
 }: OrdersDashboardProps) {
   const router = useRouter();
   const statusFilterId = useId();
@@ -225,18 +219,10 @@ export function OrdersDashboard({
     [orders, apiSummary]
   );
 
-  const normalizedQuery = searchQuery.trim().toLowerCase();
-
-  const filteredOrders = useMemo(() => {
-    return orders.filter((order) => {
-      const matchesToken =
-        normalizedQuery.length === 0 ||
-        order.token.toLowerCase().includes(normalizedQuery);
-      const matchesStatus =
-        statusFilter === "all" || order.orderStatus === statusFilter;
-      return matchesToken && matchesStatus;
-    });
-  }, [orders, normalizedQuery, statusFilter]);
+  const filteredOrders = useMemo(
+    () => filterLivePrintQueueOrders(orders, searchQuery, statusFilter),
+    [orders, searchQuery, statusFilter]
+  );
 
   const hasActiveFilters =
     searchQuery.trim().length > 0 || statusFilter !== "all";
@@ -276,8 +262,6 @@ export function OrdersDashboard({
         orderId: order.id,
         kind,
         printerId: defaultPrinterId,
-        pickupCode: "",
-        cashConfirmed: false,
       });
       return;
     }
@@ -286,8 +270,6 @@ export function OrdersDashboard({
       orderId: order.id,
       kind,
       printerId: "",
-      pickupCode: "",
-      cashConfirmed: false,
     });
   };
 
@@ -427,82 +409,6 @@ export function OrdersDashboard({
     }
   };
 
-  const handleSubmitCollect = async (
-    order: ShopOrder,
-    pickupCode: string,
-    cashConfirmed: boolean
-  ) => {
-    if (actionInFlightRef.current || pendingOrderId) {
-      return;
-    }
-
-    const trimmedCode = pickupCode.trim();
-    if (!trimmedCode) {
-      handleUpdateAction({
-        validationError: "Please enter the customer's pickup code.",
-      });
-      return;
-    }
-
-    if (order.cashDue && !cashConfirmed) {
-      handleUpdateAction({
-        validationError: "Confirm cash receipt before marking this order collected.",
-      });
-      return;
-    }
-
-    actionInFlightRef.current = true;
-    setPendingOrderId(order.id);
-    setOrderFeedback(order.id, undefined);
-
-    try {
-      const result = await onCollectOrder(order.id, {
-        pickupCode: trimmedCode,
-        cashConfirmed,
-      });
-
-      if (!mountedRef.current) return;
-
-      if (result.status === "unauthorized") {
-        redirectToLogin();
-        return;
-      }
-
-      if (result.status === "success") {
-        applyUpdatedOrder(result.order);
-        setActiveAction(null);
-        if (result.message) {
-          setOrderFeedback(order.id, {
-            tone: "info",
-            message: result.message,
-          });
-        }
-        void refreshOrders();
-      } else if (result.status === "invalid_code") {
-        handleUpdateAction({
-          validationError: result.message,
-        });
-      } else {
-        setOrderFeedback(order.id, {
-          tone: "error",
-          message: result.message,
-        });
-      }
-    } catch {
-      if (mountedRef.current) {
-        setOrderFeedback(order.id, {
-          tone: "error",
-          message: "Unable to confirm collection. Please try again.",
-        });
-      }
-    } finally {
-      actionInFlightRef.current = false;
-      if (mountedRef.current) {
-        setPendingOrderId(null);
-      }
-    }
-  };
-
   const summaryDisplay = (value: number) =>
     hasLoadedOnce ? String(value) : "—";
 
@@ -574,10 +480,10 @@ export function OrdersDashboard({
         <Card as="section" aria-label="Search and filter orders">
           <div className={styles.controls}>
             <TextField
-              label="Search by token"
+              label="Search by token or customer name"
               type="text"
               name="tokenSearch"
-              placeholder="Enter order token"
+              placeholder="Enter token number or customer name"
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
             />
@@ -676,7 +582,7 @@ export function OrdersDashboard({
               <div className={styles.stateCard}>
                 <h2 className={styles.stateTitle}>No matching orders</h2>
                 <p className={styles.stateMessage}>
-                  No orders match your current token search or status filter.
+                  No orders match your current search or status filter.
                 </p>
                 <Button
                   type="button"
@@ -701,7 +607,6 @@ export function OrdersDashboard({
             onUpdateAction={handleUpdateAction}
             onSubmitPrint={handleSubmitPrint}
             onSubmitCancel={handleSubmitCancel}
-            onSubmitCollect={handleSubmitCollect}
           />
         )}
       </div>

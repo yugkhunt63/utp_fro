@@ -5,9 +5,9 @@ import Link from "next/link";
 import {
   CheckCircle2,
   FileUp,
+  Keyboard,
   Printer,
   QrCode,
-  Search,
   SlidersHorizontal,
   Store,
   Ticket,
@@ -16,10 +16,12 @@ import { AppHeader } from "./AppHeader";
 import { Button } from "./Button";
 import { Card } from "./Card";
 import { QrScannerModal } from "./QrScannerModal";
+import { ShopCodeModal } from "./ShopCodeModal";
 import styles from "./CustomerHome.module.css";
 
 export function CustomerHome() {
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [codeModalOpen, setCodeModalOpen] = useState(false);
 
   return (
     <>
@@ -39,9 +41,9 @@ export function CustomerHome() {
                 Print documents in minutes — no account required
               </h1>
               <p className={styles.heroSubtitle}>
-                Scan a shop QR code or pick a printing shop to upload files,
-                customize print settings, pay, and collect with your counter
-                token.
+                Scan a shop QR code, enter a shop code, or pick a printing shop
+                to upload files, customize print settings, pay, and collect with
+                your counter token.
               </p>
             </div>
           </section>
@@ -72,20 +74,23 @@ export function CustomerHome() {
                 <span>Scan QR Code</span>
               </Button>
 
+              <Button
+                type="button"
+                variant="secondary"
+                fullWidth
+                className={styles.customerSecondaryButton}
+                onClick={() => setCodeModalOpen(true)}
+              >
+                <Keyboard size={18} aria-hidden="true" />
+                <span>Enter Code</span>
+              </Button>
+
               <Link
                 href="/customer/shops"
                 className={styles.customerSecondaryButton}
               >
                 <Store size={18} aria-hidden="true" />
                 <span>Select Printing Shop</span>
-              </Link>
-
-              <Link
-                href="/customer/order"
-                className={styles.customerSecondaryButton}
-              >
-                <Search size={18} aria-hidden="true" />
-                <span>Track My Order</span>
               </Link>
             </div>
           </Card>
@@ -135,7 +140,7 @@ export function CustomerHome() {
                 <div>
                   <p className={styles.stepTitle}>4. Token</p>
                   <p className={styles.stepHint}>
-                    Get your counter token and track live print status.
+                    Collect your print at the counter using your token number.
                   </p>
                 </div>
               </li>
@@ -147,6 +152,11 @@ export function CustomerHome() {
       <QrScannerModal
         open={scannerOpen}
         onClose={() => setScannerOpen(false)}
+      />
+
+      <ShopCodeModal
+        open={codeModalOpen}
+        onClose={() => setCodeModalOpen(false)}
       />
     </>
   );

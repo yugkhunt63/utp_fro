@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ExternalLink, FileText, RotateCcw, X } from "lucide-react";
+import { ExternalLink, FileText, RotateCcw, X, XCircle } from "lucide-react";
 import { fetchOrderDocumentPreview } from "@/lib/shopkeeperApi";
 import type {
   FetchOrderPreviewResult,
@@ -29,6 +29,35 @@ import {
 import { StatusBadge } from "./StatusBadge";
 import styles from "./OrderDetailDrawer.module.css";
 
+export function isOrderCancellationPermitted(order: ShopOrder): boolean {
+  return (
+    Boolean(order.canCancel) &&
+    order.orderStatus !== "printing" &&
+    order.orderStatus !== "printed" &&
+    order.orderStatus !== "collected" &&
+    order.orderStatus !== "cancelled"
+  );
+}
+
+export function getCancelUnavailableReason(order: ShopOrder): string | null {
+  if (isOrderCancellationPermitted(order)) {
+    return null;
+  }
+
+  switch (order.orderStatus) {
+    case "cancelled":
+      return "This order has already been cancelled.";
+    case "collected":
+      return "Cancellation is unavailable because this order has already been collected.";
+    case "printed":
+      return "Cancellation is unavailable because this order has already been printed.";
+    case "printing":
+      return "Cancellation is unavailable because printing has already started.";
+    default:
+      return "Cancellation is unavailable for this order.";
+  }
+}
+
 export interface OrderDetailDrawerProps {
   order: ShopOrder | null;
   printers: ShopPrinter[];
@@ -45,11 +74,6 @@ export interface OrderDetailDrawerProps {
     isRetry: boolean
   ) => Promise<void>;
   onSubmitCancel: (order: ShopOrder) => Promise<void>;
-  onSubmitCollect: (
-    order: ShopOrder,
-    pickupCode: string,
-    cashConfirmed: boolean
-  ) => Promise<void>;
   loadPreview?: (order: ShopOrder) => Promise<FetchOrderPreviewResult>;
 }
 
@@ -65,7 +89,6 @@ export function OrderDetailDrawer({
   onUpdateAction,
   onSubmitPrint,
   onSubmitCancel,
-  onSubmitCollect,
   loadPreview = fetchOrderDocumentPreview,
 }: OrderDetailDrawerProps) {
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -120,6 +143,30 @@ export function OrderDetailDrawer({
 
     void loadOrderPreview(order);
   }, [order, loadOrderPreview]);
+
+  const isCancelConfirmOpen = Boolean(
+    order &&
+      activeAction?.orderId === order.id &&
+      activeAction.kind === "cancel"
+  );
+  const isPending = Boolean(order && pendingOrderId === order.id);
+
+  useEffect(() => {
+    if (!isCancelConfirmOpen || isPending) {
+      return;
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onCloseAction();
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isCancelConfirmOpen, isPending, onCloseAction]);
 
   if (!order) {
     return (
@@ -315,10 +362,29 @@ export function OrderDetailDrawer({
 
       <div className={styles.actionsSection}>
         <h3 className={styles.subTitle}>Status management</h3>
+
+        <Button
+          type="button"
+          variant="secondary"
+          fullWidth
+          disabled={!isOrderCancellationPermitted(order) || isPending}
+          onClick={() => onOpenAction(order, "cancel")}
+          className={styles.cancelOrderButton}
+        >
+          <XCircle size={16} aria-hidden="true" />
+          <span>Cancel Order</span>
+        </Button>
+
+        {!isOrderCancellationPermitted(order) && (
+          <p className={styles.cancelUnavailableText}>
+            {getCancelUnavailableReason(order)}
+          </p>
+        )}
+
         <OrderActions
-          order={order}
+          order={{ ...order, canCancel: false }}
           printers={printers}
-          activeAction={activeAction}
+          activeAction={isCancelConfirmOpen ? null : activeAction}
           pendingOrderId={pendingOrderId}
           feedback={feedback}
           onOpenAction={onOpenAction}
@@ -326,9 +392,74 @@ export function OrderDetailDrawer({
           onUpdateAction={onUpdateAction}
           onSubmitPrint={onSubmitPrint}
           onSubmitCancel={onSubmitCancel}
-          onSubmitCollect={onSubmitCollect}
         />
       </div>
+
+      {isCancelConfirmOpen && (
+        <div
+          className={styles.confirmBackdrop}
+          role="presentation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !isPending) {
+              onCloseAction();
+            }
+          }}
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="cancel-order-dialog-title"
+            aria-describedby="cancel-order-dialog-desc"
+            className={styles.confirmDialog}
+          >
+            <div className={styles.confirmHeader}>
+              <XCircle
+                size={20}
+                className={styles.confirmIcon}
+                aria-hidden="true"
+              />
+              <h4
+                id="cancel-order-dialog-title"
+                className={styles.confirmTitle}
+              >
+                Cancel order {order.token}?
+              </h4>
+            </div>
+
+            <p id="cancel-order-dialog-desc" className={styles.confirmBody}>
+              Are you sure you want to cancel this print order? Cancellation is
+              only allowed before printing starts.
+            </p>
+
+            {feedback && feedback.tone === "error" && (
+              <p role="alert" className={styles.errorText}>
+                {feedback.message}
+              </p>
+            )}
+
+            <div className={styles.confirmActions}>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={isPending}
+                onClick={onCloseAction}
+              >
+                Keep order
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                loading={isPending}
+                disabled={isPending}
+                onClick={() => void onSubmitCancel(order)}
+                className={styles.confirmCancelButton}
+              >
+                {isPending ? "Cancelling…" : "Confirm cancel"}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </Card>
   );
 }

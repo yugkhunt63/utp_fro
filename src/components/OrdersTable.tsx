@@ -44,13 +44,9 @@ export interface OrdersTableProps {
     isRetry: boolean
   ) => Promise<void>;
   onSubmitCancel: (order: ShopOrder) => Promise<void>;
-  onSubmitCollect: (
-    order: ShopOrder,
-    pickupCode: string,
-    cashConfirmed: boolean
-  ) => Promise<void>;
   selectedOrderId?: string | null;
   onSelectOrder?: (order: ShopOrder) => void;
+  actionsMode?: "full" | "compact";
 }
 
 export function getOrderStatusIcon(
@@ -147,38 +143,110 @@ export function OrdersTable({
   onUpdateAction,
   onSubmitPrint,
   onSubmitCancel,
-  onSubmitCollect,
   selectedOrderId,
   onSelectOrder,
+  actionsMode = "full",
 }: OrdersTableProps) {
-  const renderActions = (order: ShopOrder) => (
-    <div className={styles.actionsCell}>
-      {onSelectOrder && (
-        <Button
-          type="button"
-          variant="secondary"
-          aria-pressed={selectedOrderId === order.id}
-          onClick={() => onSelectOrder(order)}
-        >
-          <Eye size={15} aria-hidden="true" />
-          Details
-        </Button>
-      )}
-      <OrderActions
-        order={order}
-        printers={printers}
-        activeAction={activeAction}
-        pendingOrderId={pendingOrderId}
-        feedback={feedbackByOrderId[order.id] ?? null}
-        onOpenAction={onOpenAction}
-        onCloseAction={onCloseAction}
-        onUpdateAction={onUpdateAction}
-        onSubmitPrint={onSubmitPrint}
-        onSubmitCancel={onSubmitCancel}
-        onSubmitCollect={onSubmitCollect}
-      />
-    </div>
-  );
+  const renderActions = (order: ShopOrder) => {
+    if (actionsMode === "compact") {
+      const canTriggerPrint =
+        (order.canPrint || order.canRetryPrint) &&
+        order.paymentStatus !== "failed" &&
+        order.paymentStatus !== "refunded";
+      const isPending = pendingOrderId === order.id;
+      const isPrintPanelOpen =
+        activeAction?.orderId === order.id &&
+        (activeAction.kind === "print" || activeAction.kind === "retry_print");
+      const feedback = feedbackByOrderId[order.id] ?? null;
+
+      return (
+        <div className={styles.actionsCell}>
+          <div className={styles.compactActionsRow}>
+            {onSelectOrder && (
+              <Button
+                type="button"
+                variant="secondary"
+                aria-pressed={selectedOrderId === order.id}
+                onClick={() => onSelectOrder(order)}
+                className={styles.compactActionButton}
+              >
+                <Eye size={15} aria-hidden="true" />
+                <span>Details</span>
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="primary"
+              disabled={!canTriggerPrint || isPending}
+              onClick={() =>
+                onOpenAction(order, order.canRetryPrint ? "retry_print" : "print")
+              }
+              className={styles.compactActionButton}
+            >
+              <Printer size={15} aria-hidden="true" />
+              <span>Print</span>
+            </Button>
+          </div>
+
+          {isPrintPanelOpen && (
+            <OrderActions
+              order={order}
+              printers={printers}
+              activeAction={activeAction}
+              pendingOrderId={pendingOrderId}
+              feedback={feedback}
+              onOpenAction={onOpenAction}
+              onCloseAction={onCloseAction}
+              onUpdateAction={onUpdateAction}
+              onSubmitPrint={onSubmitPrint}
+              onSubmitCancel={onSubmitCancel}
+            />
+          )}
+
+          {!isPrintPanelOpen && feedback && (
+            <p
+              role={feedback.tone === "error" ? "alert" : "status"}
+              className={
+                feedback.tone === "error"
+                  ? styles.feedbackError
+                  : styles.feedbackInfo
+              }
+            >
+              {feedback.message}
+            </p>
+          )}
+        </div>
+      );
+    }
+
+    return (
+      <div className={styles.actionsCell}>
+        {onSelectOrder && (
+          <Button
+            type="button"
+            variant="secondary"
+            aria-pressed={selectedOrderId === order.id}
+            onClick={() => onSelectOrder(order)}
+          >
+            <Eye size={15} aria-hidden="true" />
+            Details
+          </Button>
+        )}
+        <OrderActions
+          order={order}
+          printers={printers}
+          activeAction={activeAction}
+          pendingOrderId={pendingOrderId}
+          feedback={feedbackByOrderId[order.id] ?? null}
+          onOpenAction={onOpenAction}
+          onCloseAction={onCloseAction}
+          onUpdateAction={onUpdateAction}
+          onSubmitPrint={onSubmitPrint}
+          onSubmitCancel={onSubmitCancel}
+        />
+      </div>
+    );
+  };
 
   return (
     <>

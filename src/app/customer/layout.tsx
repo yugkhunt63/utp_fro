@@ -5,7 +5,7 @@ import { CustomerPortalShell } from "@/components";
 export const metadata: Metadata = {
   title: "UTP Customer — Upload & Take Print",
   description:
-    "Scan a shop QR code, choose a printing shop, upload documents, customize print settings, and track your order without signing in.",
+    "Scan a shop QR code, enter a shop code, or choose a printing shop to upload documents and customize print settings without signing in.",
 };
 
 export default function CustomerPortalLayout({

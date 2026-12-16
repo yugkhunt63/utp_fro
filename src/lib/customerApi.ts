@@ -27,6 +27,7 @@ export {
   uploadMultipleShopDocuments,
   uploadShopDocument,
   validateOrderTrackingCode,
+  validateShopCode,
 } from "./shop";
 export type { OrderConfirmationSnapshot } from "./shop";
 export {
